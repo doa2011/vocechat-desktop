@@ -2,6 +2,8 @@
 import fs from "fs";
 import path from "path";
 import { app } from "electron";
+import { isBundledPublicEndpoint } from "../../src/app/config";
+import type { VocechatServer } from "@/types/common";
 
 // The Windows display brand changes, but existing profiles and notification IDs do not.
 if (process.platform === "win32") {
@@ -19,24 +21,19 @@ export const USER_LOG_PATH = path.join(app.getPath("userData"), "log/");
 export const USER_ERROR_LOG_FILE = path.join(USER_LOG_PATH, `error-${m}-${d}.log`);
 export const USER_LOG_FILE = path.join(USER_LOG_PATH, `combined-${m}-${d}.log`);
 
-export function readUserData() {
+export function readUserData(): VocechatServer[] {
   try {
-    const data = fs.readFileSync(USER_DATA_PATH, "utf-8");
-    return JSON.parse(data);
+    const data: unknown = JSON.parse(fs.readFileSync(USER_DATA_PATH, "utf-8"));
+    if (!Array.isArray(data)) return [];
+    return (data as VocechatServer[]).filter(
+      (server) =>
+        server &&
+        !isBundledPublicEndpoint(server.web_url) &&
+        !isBundledPublicEndpoint(server.api_url)
+    );
   } catch (error) {
     console.log("Error retrieving user data", error);
-    // you may want to propagate the error, up to you
-
-    return [
-      {
-        name: "Privoce",
-        web_url:
-          process.env.NODE_ENV === "development"
-            ? "http://localhost:3009"
-            : "https://privoce.voce.chat",
-        api_url: "https://dev.voce.chat"
-      }
-    ];
+    return [];
   }
 }
 

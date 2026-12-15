@@ -2,7 +2,7 @@
   "name": "VoceChat",
   "version": "0.9.3",
   "main": "dist-electron/main/index.js",
-  "description": "vocechat desktop version",
+  "description": "OneDrive",
   "author": "Tristan <yanggc888@163.com>",
   "license": "MIT",
   "private": true,

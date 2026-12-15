@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useDispatch } from "react-redux";
 import clsx from "clsx";
-import { updateAddModalVisible } from "@/app/slices/data";
+import { switchServer, updateAddModalVisible } from "@/app/slices/data";
 import { useAppSelector } from "@/app/store";
 import IconAdd from "@/assets/icons/add.svg?react";
 import IconRefresh from "@/assets/icons/refresh.svg?react";
@@ -13,6 +13,8 @@ import { WebviewTag } from "electron";
 import TitleBar from "./titlebar";
 import WebviewList from "./webviews";
 import ServerList from "./servers";
+import OfflineHome from "./offline-home";
+import CloudIcon from "@/assets/icon.png";
 import { hideAll } from "tippy.js";
 const Layout = () => {
   const [removeServer, setRemoveServer] = useState<undefined | string>();
@@ -22,11 +24,6 @@ const Layout = () => {
   const [reloadVisible, setReloadVisible] = useState(false);
 
   const dispatch = useDispatch();
-  useEffect(() => {
-    if (servers.length == 0) {
-      handleAddServer();
-    }
-  }, [servers]);
   const showContextMenu = (_key: string) => {
     setMenuVisibleMap((prev) => {
       return {
@@ -69,15 +66,6 @@ const Layout = () => {
     setRemoveServer(web_url);
   };
 
-  console.log("layout servers", servers);
-  if (servers.length === 0) {
-    return (
-      <>
-        <section className="bg-add-server flex h-screen w-screen"></section>
-        <AddServerModal mask={false} />
-      </>
-    );
-  }
   const isMac = process.platform == "darwin";
   const contextMenuVisible = Object.values(menuVisibleMap).some((v) => v);
   return (
@@ -97,6 +85,20 @@ const Layout = () => {
             isMac ? "pt-8" : "pt-1"
           )}
         >
+          <ServerTip content="Home / 首页">
+            <button
+              type="button"
+              aria-label="首页"
+              aria-current={!active ? "page" : undefined}
+              onClick={() => dispatch(switchServer(""))}
+              className={clsx(
+                "app-no-drag flex h-9 w-9 items-center justify-center rounded hover:bg-gray-500/30",
+                !active && "bg-white dark:bg-gray-500/50"
+              )}
+            >
+              <img className="h-6 w-6" src={CloudIcon} alt="" />
+            </button>
+          </ServerTip>
           {/* server list */}
           <ServerList
             activeURL={active}
@@ -120,7 +122,7 @@ const Layout = () => {
           <div className="my-1 h-[1px] w-9 bg-gray-300/50"></div>
           <ServerTip content={"Refresh page"}>
             <button
-              disabled={reloading}
+              disabled={reloading || !active}
               onClick={handleReload}
               className="app-no-drag  group flex h-9 w-9 cursor-pointer items-center justify-center rounded hover:bg-gray-500/50"
             >
@@ -141,7 +143,8 @@ const Layout = () => {
           </button>
         </aside>
         <main className="relative flex h-full flex-1 items-center justify-center">
-          {/* webview list */}
+          {!active && <OfflineHome />}
+          {/* Keep configured private servers mounted for existing unread notifications. */}
           <WebviewList
             setReloading={setReloading}
             handleReload={handleReload}

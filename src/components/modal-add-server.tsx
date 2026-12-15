@@ -16,7 +16,7 @@ import Input from "./base/input";
 import { useKey } from "rooks";
 import ModalWrapper from "./base/modal-wrapper";
 import Modal from "./base/modal";
-import { PRIVOCE_SERVER_URL, PRIVOCE_WEB_URL } from "@/app/config";
+import { isBundledPublicEndpoint } from "@/app/config";
 
 // type Props = {};
 const initialInputs = {
@@ -33,7 +33,6 @@ const AddServerModal = ({ mask = true }: { mask?: boolean }) => {
   const [getServerVersion, { data: serverVersion, isSuccess: serverVersionSuccess }] =
     useLazyGetServerVersionQuery();
   const [inputs, setInputs] = useState(initialInputs);
-  const noServerAdded = servers.length == 0;
   const handleChange = (evt: React.ChangeEvent<HTMLInputElement>) => {
     const {
       dataset: { type },
@@ -57,7 +56,7 @@ const AddServerModal = ({ mask = true }: { mask?: boolean }) => {
     if (data && isSuccess && serverVersionSuccess) {
       const serverInfo = {
         name: data.name,
-        web_url: inputs.api_url == PRIVOCE_SERVER_URL ? PRIVOCE_WEB_URL : inputs.api_url,
+        web_url: inputs.api_url,
         api_url: inputs.api_url,
         version: serverVersion
       };
@@ -68,32 +67,19 @@ const AddServerModal = ({ mask = true }: { mask?: boolean }) => {
 
   const handleAdd = async () => {
     console.log("add: current servers", servers);
-    const { api_url } = inputs;
-    let url = api_url;
-    if (noServerAdded && !api_url) {
-      // 走单独的特殊逻辑
-      url = PRIVOCE_SERVER_URL;
-      setInputs((prev) => {
-        return { ...prev, api_url: PRIVOCE_SERVER_URL };
-      });
-    } else {
-      // 通用逻辑
-      url = getServerUrl(api_url);
-      if (!url) {
-        setErr(true);
-        return;
-      }
-      const _server = servers.find((s) => s.api_url == url);
-      if (_server) {
-        // 已存在，直接跳转
-        handleCancel();
-        dispatch(switchServer(_server.web_url));
-        return;
-      }
-      setInputs((prev) => {
-        return { ...prev, api_url: url };
-      });
+    const input = inputs.api_url.trim();
+    const url = input ? getServerUrl(input) : "";
+    if (!url || isBundledPublicEndpoint(url)) {
+      setErr(true);
+      return;
     }
+    const existing = servers.find((server) => server.api_url === url);
+    if (existing) {
+      handleCancel();
+      dispatch(switchServer(existing.web_url));
+      return;
+    }
+    setInputs((prev) => ({ ...prev, api_url: url }));
     await getServerInfo(url);
     await getServerVersion(url);
   };
@@ -139,7 +125,7 @@ const AddServerModal = ({ mask = true }: { mask?: boolean }) => {
                 err && "error shadow-sm shadow-red-100 dark:shadow-red-900"
               )}
               data-type="api_url"
-              placeholder={noServerAdded ? PRIVOCE_SERVER_URL : "Enter server URL"}
+              placeholder="Enter your server URL"
               onChange={handleChange}
             />
             <span className={clsx("text-sm text-red-500", err ? "visible" : "invisible")}>
@@ -150,15 +136,14 @@ const AddServerModal = ({ mask = true }: { mask?: boolean }) => {
           <Button onClick={handleAdd} disabled={isLoading}>
             {isLoading ? "Connecting" : `Connect`}
           </Button>
-          {!noServerAdded && (
-            <button
-              className="absolute -right-3 -top-3"
-              onClick={handleCancel}
-              disabled={isLoading}
-            >
-              <IconClose />
-            </button>
-          )}
+          <button
+            aria-label="Close"
+            className="absolute -right-3 -top-3"
+            onClick={handleCancel}
+            disabled={isLoading}
+          >
+            <IconClose />
+          </button>
         </div>
       </Modal>
     </ModalWrapper>

@@ -97,7 +97,7 @@ const WebviewList = ({ servers, activeURL, handleReload, setReloading }: Props) 
     return () => {
       cleanups.forEach((fn) => fn());
     };
-  }, []);
+  }, [servers]);
 
   return servers.map((server) => {
     const { web_url } = server;

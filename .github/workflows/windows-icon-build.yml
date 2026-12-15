@@ -30,6 +30,9 @@ jobs:
       - name: Install locked dependencies without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Verify local home and server selection
+        run: node --test tests/offline-home.test.cjs
+
       - name: Build Windows installer and portable client
         shell: pwsh
         run: |
@@ -47,6 +50,7 @@ jobs:
           $installed = Get-Item release/win-unpacked/VoceChat.exe
           if ($installed.Length -lt 1024) { throw "Missing built Windows executable." }
           if ($installed.VersionInfo.ProductName -ne 'OneDrive') { throw "Unexpected Windows product name." }
+          if ($installed.VersionInfo.FileDescription -ne 'OneDrive') { throw "Unexpected Windows File Description." }
           if (@($files | Where-Object Name -NotLike 'OneDrive*').Count -ne 0) { throw "Unexpected Windows download name." }
           $paths = @($files | ForEach-Object FullName)
           Get-FileHash -Algorithm SHA256 -Path $paths |
@@ -55,7 +59,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OneDrive-Windows-x64
+          name: OneDrive-Windows-x64-offline-home
           path: |
             release/*.exe
             release/SHA256SUMS.txt

@@ -22,7 +22,7 @@ const dataSlice = createSlice({
       console.log("action init servers", action.payload);
 
       state.servers = action.payload;
-      state.active = action.payload[0]?.web_url;
+      state.active = "";
     },
     addServer(state, action: PayloadAction<VocechatServer>) {
       state.servers.push(action.payload);
