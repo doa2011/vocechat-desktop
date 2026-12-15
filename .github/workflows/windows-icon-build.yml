@@ -30,8 +30,8 @@ jobs:
       - name: Install locked dependencies without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Verify local home and server selection
-        run: node --test tests/offline-home.test.cjs
+      - name: Verify local home, server selection, and tray badge
+        run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs
 
       - name: Build Windows installer and portable client
         shell: pwsh
@@ -59,7 +59,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OneDrive-Windows-x64-offline-home
+          name: OneDrive-Windows-x64-tray-unread
           path: |
             release/*.exe
             release/SHA256SUMS.txt

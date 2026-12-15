@@ -51,6 +51,12 @@ let winAbout: BrowserWindow;
 let tray: Tray;
 let triggerByQuit = false;
 let unreadCount = 0;
+let badgeRevision = 0;
+
+const trayIcon = (hasUnread = false) =>
+  join(process.env.PUBLIC, process.platform === "win32"
+    ? (hasUnread ? "tray-windows-unread.ico" : "tray-windows.ico")
+    : (hasUnread ? "tray.with.dot.png" : "tray.png"));
 
 // 动态生成带数字的红色圆形角标图标（用于 Windows 任务栏 overlay icon）
 // nativeImage.createFromDataURL 不支持 SVG，所以在主窗口渲染进程中用 canvas 绘制后返回 PNG base64
@@ -123,10 +129,9 @@ async function createWindow() {
     win.show();
   });
   win.on("show", function () {
-    removeNewMsgTrayTip();
+    if (process.platform !== "win32") removeNewMsgTrayTip();
   });
   win.on("focus", function () {
-    unreadCount = 0;
     removeNewMsgTrayTip();
   });
   if (url) {
@@ -151,33 +156,38 @@ async function createWindow() {
   // update(win);
 }
 const setNewMsgTrayTip = async () => {
-  if (!win.isFocused()) {
-    unreadCount++;
-    tray.setTitle(`[${unreadCount}]`, {
-      fontType: "monospaced"
-    });
-    tray.setImage(join(process.env.PUBLIC, "tray.with.dot.png"));
+  if (!win.isFocused() && tray && !tray.isDestroyed()) {
+    const count = ++unreadCount;
+    const revision = ++badgeRevision;
+    tray.setImage(trayIcon(true));
     if (process.platform === "win32") {
+      tray.setToolTip(`OneDrive · ${count} new message${count === 1 ? "" : "s"}`);
       try {
-        const icon = await createBadgeIcon(unreadCount);
-        win.setOverlayIcon(icon, `${unreadCount} new messages`);
+        const icon = await createBadgeIcon(count);
+        if (badgeRevision === revision && !win.isDestroyed() && !win.isFocused()) {
+          win.setOverlayIcon(icon, `${count} new messages`);
+        }
       } catch (e) {
         console.error("Failed to create badge icon", e);
       }
     }
     if (process.platform === "darwin") {
-      app.dock.setBadge(unreadCount.toString());
+      tray.setTitle(`[${count}]`, { fontType: "monospaced" });
+      app.dock.setBadge(count.toString());
     }
   }
 };
 const removeNewMsgTrayTip = () => {
+  ++badgeRevision;
   unreadCount = 0;
-  tray.setTitle("");
-  tray.setImage(join(process.env.PUBLIC, "tray.png"));
+  if (!tray || tray.isDestroyed()) return;
+  tray.setImage(trayIcon());
   if (process.platform === "win32") {
+    tray.setToolTip("OneDrive");
     win.setOverlayIcon(null, "");
   }
   if (process.platform === "darwin") {
+    tray.setTitle("");
     app.dock.setBadge("");
   }
 };
@@ -193,8 +203,8 @@ app.whenReady().then(() => {
     }
   });
 
+  tray = new Tray(trayIcon());
   createWindow();
-  tray = new Tray(join(process.env.PUBLIC, "tray.png"));
   const contextMenu = Menu.buildFromTemplate([
     {
       label: "About",
