@@ -79,6 +79,7 @@ async function launch(profile) {
     "./logger": {},
     "./notification-preferences": preferences,
     "./quick-reply": { makeQuickReply: () => ({ target() {}, open() { return false; } }) },
+    "./quit-status": { quitStatus() {} },
     "../../package.json": require("../package.json")
   };
   const req = (id) => Object.hasOwn(mocks, id) ? mocks[id] : require(id);
@@ -88,6 +89,7 @@ async function launch(profile) {
   await Promise.resolve();
   return {
     tray, window, appId,
+    menuLabels: () => { tray.emit("right-click"); return menu.map((item) => item.label); },
     notificationToggle: () => {
       tray.emit("right-click");
       return menu.find((item) => item.type === "checkbox");
@@ -181,4 +183,10 @@ test("Windows left click toggles hidden and visible, including an unfocused visi
   assert.equal(h.window.isFocused(), true);
   h.tray.emit("right-click");
   assert.equal(h.window.isVisible(), true);
+});
+
+
+test("Quit Status sits directly above Quit OneDrive", async (t) => {
+  const h = await launch(temporaryProfile(t));
+  assert.deepEqual(h.menuLabels().slice(-2), ["Quit Status", "Quit OneDrive"]);
 });

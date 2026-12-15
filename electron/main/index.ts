@@ -9,19 +9,22 @@ import {
   app,
   BrowserWindow,
   desktopCapturer,
+  dialog,
   ipcMain,
   Menu,
   nativeImage,
   Notification,
   session,
   shell,
-  Tray
+  Tray,
+  webContents
 } from "electron";
 import { VocechatServer } from "@/types/common";
 import { readUserData, USER_DATA_PATH, USER_LOG_PATH, writeUserData } from "./user-data";
 import logger from "./logger";
 import { notificationPreferences } from "./notification-preferences";
 import { makeQuickReply } from "./quick-reply";
+import { quitStatus } from "./quit-status";
 import manifest from "../../package.json";
 
 // import { update } from "./update";
@@ -98,6 +101,49 @@ const url = process.env.VITE_DEV_SERVER_URL;
 const indexHtml = join(process.env.DIST, "index.html");
 const Servers: VocechatServer[] = readUserData();
 let quickReply: ReturnType<typeof makeQuickReply> | undefined;
+let logoutPending = false;
+async function signOutAndQuit() {
+  if (!win || win.isDestroyed() || logoutPending) return;
+  logoutPending = true;
+  const host = win.webContents;
+  try {
+    if (host.isLoadingMainFrame()) throw new Error("main window is loading");
+    const views = await host.executeJavaScript(`Array.from(document.querySelectorAll("webview[data-src]"), (view) => ({
+      id: view.getWebContentsId(),
+      active: view.dataset.visible === "true",
+      source: view.dataset.src || ""
+    }))`);
+    if (!Array.isArray(views) || (views.length === 0 && Servers.length > 0)) {
+      throw new Error("server view is not ready");
+    }
+    const state = await quitStatus(views, (id, page) => {
+      const guest = Number.isSafeInteger(id) && id > 0 ? webContents.fromId(id) : undefined;
+      if (!guest || guest.isDestroyed() || guest.getType() !== "webview" || guest.hostWebContents?.id !== host.id) {
+        return;
+      }
+      const u = new URL(guest.getURL());
+      if (u.origin + u.pathname !== page) return;
+      return {
+        executeJavaScript: (source) => guest.executeJavaScript(source),
+        flush: async () => { guest.session.flushStorageData(); }
+      };
+    }, () => app.quit());
+    if (state === "signed-out") return;
+    const detail = state === "ambiguous"
+      ? "检测到多个服务器。请先在主窗口选择要登出的服务器，再使用 Quit Status。"
+      : state === "unsupported"
+        ? "此网页未提供退出账号接口。请更新到配套网页端，或在聊天设置中手动退出账号。"
+        : "未能确认账号已登出，请检查网络或在聊天设置中确认后再试。";
+    await dialog.showMessageBox({ type: "warning", title: "Quit Status", message: "应用未退出", detail });
+  } catch {
+    await dialog.showMessageBox({
+      type: "warning", title: "Quit Status", message: "应用未退出",
+      detail: "聊天页还未就绪，请稍后重试。"
+    });
+  } finally {
+    logoutPending = false;
+  }
+}
 async function createWindow() {
   win = new BrowserWindow({
     titleBarStyle: "hidden",
@@ -260,6 +306,11 @@ app.whenReady().then(() => {
         }
       }
     },
+    ...(process.platform === "win32" ? [{
+      label: "Quit Status",
+      type: "normal" as const,
+      click: () => { void signOutAndQuit(); }
+    }] : []),
     {
       label: "Quit OneDrive",
       type: "normal",
