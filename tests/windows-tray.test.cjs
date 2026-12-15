@@ -1,21 +1,36 @@
 const { EventEmitter } = require("node:events");
-const { readFileSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const ts = require("typescript");
 
 const source = ts.transpileModule(readFileSync("electron/main/index.ts", "utf8"), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS }
+  compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true }
 }).outputText;
 
-async function launch() {
-  let tray, window, finishOverlay, notifications = 0;
+const preferencesSource = ts.transpileModule(
+  readFileSync("electron/main/notification-preferences.ts", "utf8"),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS } }
+).outputText;
+const preferences = {};
+new Function("exports", "require", preferencesSource)(preferences, require);
+
+function temporaryProfile(t) {
+  const profile = mkdtempSync(path.join(tmpdir(), "vocechat-tray-test-"));
+  t.after(() => rmSync(profile, { recursive: true, force: true }));
+  return profile;
+}
+
+async function launch(profile) {
+  let tray, window, finishOverlay, menu, appId, notifications = 0;
   class Tray extends EventEmitter {
     constructor(icon) { super(); tray = this; this.icon = icon; }
     isDestroyed() { return false; }
     setTitle() { assert.fail("setTitle is macOS-only"); }
     setImage(icon) { this.icon = icon; }
+    popUpContextMenu(items) { menu = items; }
     setToolTip(tip) { this.tip = tip; }
   }
   class BrowserWindow extends EventEmitter {
@@ -42,22 +57,24 @@ async function launch() {
   const app = Object.assign(new EventEmitter(), {
     whenReady: () => Promise.resolve(),
     commandLine: { appendSwitch() {} },
-    getName: () => "VoceChat",
+    getPath: (key) => { assert.equal(key, "userData"); return profile; },
     requestSingleInstanceLock: () => true,
-    setAppUserModelId() {}
+    setAppUserModelId(id) { appId = id; }
   });
   const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
   const mocks = {
     "node:os": { release: () => "10.0.26100" },
     electron: {
       app, Tray, BrowserWindow, ipcMain,
-      Menu: { buildFromTemplate() {} },
+      Menu: { buildFromTemplate: (items) => items },
       session: { defaultSession: { setPermissionRequestHandler() {} } },
       nativeImage: { createFromDataURL: (v) => v },
       Notification: class extends EventEmitter { show() { notifications++; } }
     },
     "./user-data": { readUserData: () => [] },
-    "./logger": {}
+    "./logger": {},
+    "./notification-preferences": preferences,
+    "../../package.json": require("../package.json")
   };
   const req = (id) => Object.hasOwn(mocks, id) ? mocks[id] : require(id);
   new Function("exports", "require", "process", "__dirname", "console", source)(
@@ -65,15 +82,19 @@ async function launch() {
   );
   await Promise.resolve();
   return {
-    tray, window,
+    tray, window, appId,
+    notificationToggle: () => {
+      tray.emit("right-click");
+      return menu.find((item) => item.type === "checkbox");
+    },
     receive: () => ipcMain.emit("vocechat-new-msg", {}, { content: "local test" }),
     notifications: () => notifications,
     finishOverlay: (v) => finishOverlay(v)
   };
 }
 
-test("Windows IPC switches the system tray immediately when unfocused and clears it on return", async () => {
-  const h = await launch();
+test("Windows IPC switches the system tray immediately when unfocused and clears it on return", async (t) => {
+  const h = await launch(temporaryProfile(t));
   assert.equal(path.basename(h.tray.icon), "tray-windows.ico");
   h.receive();
   assert.equal(path.basename(h.tray.icon), "tray-windows-unread.ico");
@@ -103,4 +124,34 @@ test("Windows icons include standard tray sizes and distinct unread artwork", ()
     assert.deepEqual(sizes.sort((a, b) => a - b), requiredSizes);
   }
   assert.notDeepEqual(normal, badged);
+});
+
+
+test("Windows uses the installer AppUserModelID and saves toast mute independently of the tray dot", async (t) => {
+  const profile = temporaryProfile(t);
+  let h = await launch(profile);
+  assert.equal(h.appId, "chat.voce.privoce");
+  assert.equal(h.appId, require("../package.json").build.appId);
+  let toggle = h.notificationToggle();
+  assert.equal(toggle.label, "显示弹窗通知");
+  assert.equal(toggle.checked, true);
+  toggle.checked = false;
+  toggle.click(toggle);
+  h.receive();
+  assert.equal(h.notifications(), 0);
+  assert.equal(path.basename(h.tray.icon), "tray-windows-unread.ico");
+  assert.match(h.tray.tip, /1 new message$/);
+  h = await launch(profile);
+  toggle = h.notificationToggle();
+  assert.equal(toggle.checked, false);
+  h.receive();
+  assert.equal(h.notifications(), 0);
+  assert.equal(path.basename(h.tray.icon), "tray-windows-unread.ico");
+  toggle.checked = true;
+  toggle.click(toggle);
+  h.receive();
+  assert.equal(h.notifications(), 1);
+  assert.match(h.tray.tip, /2 new messages$/);
+  const restarted = await launch(profile);
+  assert.equal(restarted.notificationToggle().checked, true);
 });

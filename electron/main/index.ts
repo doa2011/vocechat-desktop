@@ -20,6 +20,8 @@ import {
 import { VocechatServer } from "@/types/common";
 import { readUserData, USER_DATA_PATH, USER_LOG_PATH, writeUserData } from "./user-data";
 import logger from "./logger";
+import { notificationPreferences } from "./notification-preferences";
+import manifest from "../../package.json";
 
 // import { update } from "./update";
 
@@ -33,7 +35,10 @@ process.env.PUBLIC = process.env.VITE_DEV_SERVER_URL
 if (release().startsWith("6.1")) app.disableHardwareAcceleration();
 
 // Set application name for Windows 10+ notifications
-if (process.platform === "win32") app.setAppUserModelId(app.getName());
+if (process.platform === "win32") {
+  // Match the NSIS Start menu shortcut; do not reuse Microsoft's OneDrive ID.
+  app.setAppUserModelId(manifest.build.appId);
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -52,6 +57,9 @@ let tray: Tray;
 let triggerByQuit = false;
 let unreadCount = 0;
 let badgeRevision = 0;
+const toastPreferences = process.platform === "win32"
+  ? notificationPreferences(join(app.getPath("userData"), "notifications.json"))
+  : undefined;
 
 const trayIcon = (hasUnread = false) =>
   join(process.env.PUBLIC, process.platform === "win32"
@@ -205,7 +213,17 @@ app.whenReady().then(() => {
 
   tray = new Tray(trayIcon());
   createWindow();
-  const contextMenu = Menu.buildFromTemplate([
+  const contextMenuItems: Electron.MenuItemConstructorOptions[] = [];
+  if (toastPreferences) {
+    const preferences = toastPreferences;
+    contextMenuItems.push({
+      label: "显示弹窗通知",
+      type: "checkbox",
+      checked: preferences.showToasts,
+      click: (item) => preferences.setShowToasts(item.checked)
+    }, { type: "separator" });
+  }
+  contextMenuItems.push(
     {
       label: "About",
       type: "normal",
@@ -242,7 +260,8 @@ app.whenReady().then(() => {
       type: "normal",
       role: "quit"
     }
-  ]);
+  );
+  const contextMenu = Menu.buildFromTemplate(contextMenuItems);
   tray.on("click", function () {
     if (win && win.isVisible() && win.isFocused()) {
       return;
@@ -317,8 +336,8 @@ ipcMain.on("vocechat-new-msg", (evt, msgDetail?: { channel?: string; sender?: st
   console.log("handle:vocechat-new-msg", msgDetail);
   // 如果是窗口隐藏状态，设置小红点提示
   setNewMsgTrayTip();
-  // 弹出系统通知（窗口失焦时）
-  if (!win.isFocused()) {
+  // The tray dot is independent of whether Windows toast notifications are enabled.
+  if (!win.isFocused() && (toastPreferences?.showToasts ?? true)) {
     const title = msgDetail?.channel
       ? `${msgDetail.channel} - ${msgDetail.sender || "New Message"}`
       : "OneDrive";

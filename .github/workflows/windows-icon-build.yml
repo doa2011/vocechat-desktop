@@ -59,7 +59,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OneDrive-Windows-x64-tray-unread
+          name: OneDrive-Windows-x64-notification-settings
           path: |
             release/*.exe
             release/SHA256SUMS.txt

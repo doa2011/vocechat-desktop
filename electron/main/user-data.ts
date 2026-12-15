@@ -5,11 +5,11 @@ import { app } from "electron";
 import { isBundledPublicEndpoint } from "../../src/app/config";
 import type { VocechatServer } from "@/types/common";
 
-// The Windows display brand changes, but existing profiles and notification IDs do not.
+// Keep existing profiles at their original path when using a new display name.
 if (process.platform === "win32") {
   const profilePath = path.join(app.getPath("appData"), "VoceChat");
   fs.mkdirSync(profilePath, { recursive: true });
-  app.setName("VoceChat");
+  app.setName("OneDrive");
   app.setPath("userData", profilePath);
   app.setPath("sessionData", profilePath);
 }

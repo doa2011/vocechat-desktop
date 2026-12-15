@@ -34,7 +34,7 @@ test("old built-in endpoints are hidden without hiding independently hosted serv
   const profilePaths = [];
   const electron = { app: {
     getPath: () => "/profile",
-    setName: (name) => assert.equal(name, "VoceChat"),
+    setName: (name) => assert.equal(name, "OneDrive"),
     setPath: (key, value) => profilePaths.push([key, value])
   } };
   const fsWith = (value) => ({
