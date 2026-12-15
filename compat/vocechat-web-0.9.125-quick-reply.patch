@@ -1,3 +1,40 @@
+diff --git a/src/app/services/auth.ts b/src/app/services/auth.ts
+index 507ec45..82922c0 100644
+--- a/src/app/services/auth.ts
++++ b/src/app/services/auth.ts
+@@ -195,6 +195,10 @@ export const authApi = createApi({
+         }
+       }
+     }),
++    // The desktop waits for the response before closing the embedded page.
++    desktopLogout: builder.query<void, void>({
++      query: () => ({ url: "token/logout", timeout: 8000 })
++    }),
+     getInitialized: builder.query<boolean, void>({
+       query: () => ({ url: "/admin/system/initialized", timeout: 5000 }),
+       async onQueryStarted(params, { dispatch, queryFulfilled }) {
+diff --git a/src/desktop-logout.ts b/src/desktop-logout.ts
+new file mode 100644
+index 0000000..6372d1b
+--- /dev/null
++++ b/src/desktop-logout.ts
+@@ -0,0 +1,16 @@
++type Outcome = { status: "signed-out" | "failed" };
++export function installDesktopLogout(hasSession: () => boolean, revoke: () => Promise<void>, clearAuth: () => void) {
++  let pending: Promise<Outcome> | undefined;
++  const attempt = async (): Promise<Outcome> => {
++    if (!hasSession()) return { status: "signed-out" };
++    try {
++      await revoke();
++      clearAuth();
++      return { status: hasSession() ? "failed" : "signed-out" };
++    } catch {
++      return { status: "failed" };
++    }
++  };
++  (window as Window & { vocechatDesktopLogoutV1?: () => Promise<Outcome> }).vocechatDesktopLogoutV1 =
++    () => pending ?? (pending = attempt().finally(() => { pending = undefined; }));
++}
 diff --git a/src/hooks/useStreaming/chat.handler.ts b/src/hooks/useStreaming/chat.handler.ts
 index 2d7859e..841283c 100644
 --- a/src/hooks/useStreaming/chat.handler.ts
@@ -98,3 +135,34 @@ index 0000000..b14b40f
 +    return { status: "uncertain" };
 +  }
 +}
+diff --git a/src/index.tsx b/src/index.tsx
+index c52ab0d..b3ca182 100644
+--- a/src/index.tsx
++++ b/src/index.tsx
+@@ -17,11 +17,25 @@ import { register } from "./serviceWorkerRegistration";
+ import "./i18n";
+ import "./libs/polyfills";
+ 
+-import { isDarkMode, reloadCurrentPage } from "./utils";
++import { isDarkMode, isElectronContext, reloadCurrentPage } from "./utils";
++import store from "./app/store";
++import { authApi } from "./app/services/auth";
++import { resetAuthData } from "./app/slices/auth.data";
++import { installDesktopLogout } from "./desktop-logout";
+ 
+ console.info(
+   `vocechat-web v${process.env.VERSION} (build time ${process.env.REACT_APP_BUILD_TIME})`
+ );
++if (isElectronContext()) {
++  installDesktopLogout(
++    () => Boolean(store.getState().authData.token || store.getState().authData.refreshToken),
++    async () => { await store.dispatch(authApi.endpoints.desktopLogout.initiate(undefined, {
++      subscribe: false, forceRefetch: true
++    })).unwrap(); },
++    () => { store.dispatch(resetAuthData()); }
++  );
++}
++
+ const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+ // dark mode
+ if (isDarkMode()) {
