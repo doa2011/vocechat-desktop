@@ -26,6 +26,7 @@ async function launch() {
       this.overlay = null;
       this.webContents = {
         setWindowOpenHandler() {},
+        loadFile() {},
         executeJavaScript: () => new Promise((resolve) => { finishOverlay = resolve; })
       };
     }
@@ -40,12 +41,14 @@ async function launch() {
   }
   const app = Object.assign(new EventEmitter(), {
     whenReady: () => Promise.resolve(),
+    commandLine: { appendSwitch() {} },
     getName: () => "VoceChat",
     requestSingleInstanceLock: () => true,
     setAppUserModelId() {}
   });
   const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
   const mocks = {
+    "node:os": { release: () => "10.0.26100" },
     electron: {
       app, Tray, BrowserWindow, ipcMain,
       Menu: { buildFromTemplate() {} },
