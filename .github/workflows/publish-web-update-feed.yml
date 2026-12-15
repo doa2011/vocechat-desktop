@@ -15,10 +15,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: doa2011/vocechat-desktop
-      ARTIFACT_ID: '16860757419'
-      ARTIFACT_SHA: cd87e5fcc9e1fc75c816ab4af2f10686e5445455f155cd7a861f003ec23fab9c
-      SOURCE_SHA: 63faf1aa288a245bb3b16454bc4a792a4d027f44
-      FEED: web-quick-reply-0.9.125-test1
+      ARTIFACT_ID: '16862212599'
+      ARTIFACT_SHA: 7c332ae4b1c122cc3e8bd5a645a3310903751c1edb470e950ac2665ae4849992
+      SOURCE_SHA: e124c329dd057cd420aac8442cc501382bc7ce3a
+      FEED: web-quick-reply-0.9.125-test2
     steps:
       - name: Verify and prepare public web-only assets
         shell: bash
@@ -41,5 +41,17 @@ jobs:
           cd "$RUNNER_TEMP"
           gh release create "$FEED" web.vocechat.zip web.vocechat.md5 SHA256SUMS.txt \
             --target "$SOURCE_SHA" --prerelease --latest=false \
-            --title "VoceChat Web 0.9.125 quick-reply test feed" \
+            --title "VoceChat Web 0.9.125 quick reply and Quit Status test feed" \
             --notes "Independent VoceChat Web test update feed; use a separate VoceChat test container. Contains website assets only, not firmware, a Docker image, or any chat data. Built from Privoce/vocechat-web commit 5c1be67d2fb4afec61e80757725b91b8c369b99b with the corresponding patch under compat/ in this tag. The Windows quick-reply preview must also be installed."
+      - name: Check public feed with no GitHub credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          base="https://github.com/$GH_REPO/releases/download/$FEED"
+          for asset in web.vocechat.zip web.vocechat.md5 SHA256SUMS.txt; do
+            curl -fLsS --retry 3 --max-time 30 "$base/$asset" -o "$asset"
+          done
+          sha256sum -c SHA256SUMS.txt
+          test "$(cat web.vocechat.md5)" = "$(md5sum web.vocechat.zip | cut -d ' ' -f1)"
+          python -c 'from zipfile import ZipFile; z=ZipFile("web.vocechat.zip"); assert any(b"vocechatDesktopLogoutV1" in z.read(p) for p in z.namelist() if p.endswith(".js"))'
