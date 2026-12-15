@@ -38,6 +38,8 @@ async function launch(profile) {
       super();
       window = this;
       this.focused = false;
+      this.visible = false;
+      this.minimized = false;
       this.overlay = null;
       this.webContents = {
         setWindowOpenHandler() {},
@@ -48,9 +50,11 @@ async function launch(profile) {
     loadFile() {}
     isFocused() { return this.focused; }
     isDestroyed() { return false; }
-    isMinimized() { return false; }
-    isVisible() { return false; }
-    show() { this.emit("show"); }
+    isMinimized() { return this.minimized; }
+    isVisible() { return this.visible; }
+    show() { this.visible = true; this.emit("show"); }
+    hide() { this.visible = false; this.focused = false; }
+    restore() { this.minimized = false; this.visible = true; this.emit("restore"); }
     focus() { this.focused = true; this.emit("focus"); }
     setOverlayIcon(icon) { this.overlay = icon; }
   }
@@ -102,6 +106,7 @@ test("Windows IPC switches the system tray immediately when unfocused and clears
   assert.equal(h.notifications(), 1);
   h.window.show();
   assert.equal(path.basename(h.tray.icon), "tray-windows-unread.ico");
+  h.window.hide();
   h.tray.emit("click");
   assert.equal(path.basename(h.tray.icon), "tray-windows.ico");
   assert.equal(h.tray.tip, "OneDrive");
@@ -154,4 +159,25 @@ test("Windows uses the installer AppUserModelID and saves toast mute independent
   assert.match(h.tray.tip, /2 new messages$/);
   const restarted = await launch(profile);
   assert.equal(restarted.notificationToggle().checked, true);
+});
+
+test("Windows left click toggles hidden and visible, including an unfocused visible window", async (t) => {
+  const h = await launch(temporaryProfile(t));
+  h.tray.emit("click");
+  assert.equal(h.window.isVisible(), true);
+  assert.equal(h.window.isFocused(), true);
+  h.tray.emit("click");
+  assert.equal(h.window.isVisible(), false);
+  h.window.show(); // Visible but unfocused.
+  assert.equal(h.window.isFocused(), false);
+  h.tray.emit("click");
+  assert.equal(h.window.isVisible(), false);
+  h.window.show();
+  h.window.minimized = true;
+  h.tray.emit("click");
+  assert.equal(h.window.isMinimized(), false);
+  assert.equal(h.window.isVisible(), true);
+  assert.equal(h.window.isFocused(), true);
+  h.tray.emit("right-click");
+  assert.equal(h.window.isVisible(), true);
 });

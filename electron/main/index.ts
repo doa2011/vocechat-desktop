@@ -263,8 +263,13 @@ app.whenReady().then(() => {
   );
   const contextMenu = Menu.buildFromTemplate(contextMenuItems);
   tray.on("click", function () {
-    if (win && win.isVisible() && win.isFocused()) {
-      return;
+    if (!win || win.isDestroyed()) return;
+    if (win.isVisible() && !win.isMinimized()) {
+      if (process.platform === "win32") {
+        win.hide();
+        return;
+      }
+      if (win.isFocused()) return;
     }
     if (win.isMinimized()) {
       win.restore();
