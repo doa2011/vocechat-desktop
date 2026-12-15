@@ -33,16 +33,18 @@ jobs:
           unzip -p web.vocechat.zip VERSION | grep -x '0.9.125'
           unzip -l web.vocechat.zip | grep -E ' index.html$'
           printf '%s' "$(md5sum web.vocechat.zip | cut -d ' ' -f1)" > web.vocechat.md5
+          unzip -p artifact.zip compat/vocechat-web-0.9.125-quick-reply.patch > vocechat-web-0.9.125-quick-reply.patch
+          test -s vocechat-web-0.9.125-quick-reply.patch
           sha256sum web.vocechat.zip web.vocechat.md5 > SHA256SUMS.txt
       - name: Publish separate pre-release feed (no firmware or desktop assets)
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          gh release create "$FEED" web.vocechat.zip web.vocechat.md5 SHA256SUMS.txt \
-            --target "$SOURCE_SHA" --prerelease --latest=false \
+          gh release create "$FEED" web.vocechat.zip web.vocechat.md5 SHA256SUMS.txt vocechat-web-0.9.125-quick-reply.patch \
+            --target main --prerelease --latest=false \
             --title "VoceChat Web 0.9.125 quick reply and Quit Status test feed" \
-            --notes "Independent VoceChat Web test update feed; use a separate VoceChat test container. Contains website assets only, not firmware, a Docker image, or any chat data. Built from Privoce/vocechat-web commit 5c1be67d2fb4afec61e80757725b91b8c369b99b with the corresponding patch under compat/ in this tag. The Windows quick-reply preview must also be installed."
+            --notes "Independent VoceChat Web test update feed; use a separate VoceChat test container. Contains website assets only, not firmware, a Docker image, or any chat data. Built from Privoce/vocechat-web commit 5c1be67d2fb4afec61e80757725b91b8c369b99b with the corresponding patch attached and kept in the source build commit $SOURCE_SHA. The release tag anchors hosting only. The Windows quick-reply preview must also be installed."
       - name: Check public feed with no GitHub credentials
         shell: bash
         run: |
