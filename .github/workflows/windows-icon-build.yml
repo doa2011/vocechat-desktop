@@ -3,11 +3,6 @@ name: Windows test build
 on:
   push:
     branches: [feature/windows-onedrive-icon]
-    paths:
-      - '.github/workflows/windows-icon-build.yml'
-      - 'build/icon.ico'
-      - 'public/**'
-      - 'src/assets/icon.png'
   workflow_dispatch:
 
 permissions:
