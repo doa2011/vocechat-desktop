@@ -1,0 +1,53 @@
+name: VoceChat web quick-reply preview
+
+on:
+  push:
+    branches: [feature/vocechat-web-quick-reply-preview]
+    paths:
+      - compat/vocechat-web-0.9.125-quick-reply.patch
+      - .github/workflows/web-quick-reply-preview.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web-static-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Privoce/vocechat-web
+          ref: 5c1be67d2fb4afec61e80757725b91b8c369b99b
+          path: pinned-web
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: pinned-web/package.json
+          version: 10.14.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Apply and build the replacement web assets
+        working-directory: pinned-web
+        run: |
+          git apply --check ../compat/vocechat-web-0.9.125-quick-reply.patch
+          git apply ../compat/vocechat-web-0.9.125-quick-reply.patch
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build:release
+          test -s build/index.html
+          grep -rlF 'vocechatDesktopReplyV1' build/static/js/ > /dev/null
+          (cd build && zip -qr ../../web.vocechat.zip . -x robots.txt CNAME email.tpl.html widget_demo.html)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoceChat-web-0.9.125-quick-reply-static
+          path: |
+            web.vocechat.zip
+            compat/README-quick-reply.md
+            compat/vocechat-web-0.9.125-quick-reply.patch
+          if-no-files-found: error
+          retention-days: 7
