@@ -37,7 +37,7 @@ jobs:
         run: |
           git apply --check ../compat/vocechat-web-0.9.125-quick-reply.patch
           git apply ../compat/vocechat-web-0.9.125-quick-reply.patch
-          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
           pnpm build:release
           test -s build/index.html
           grep -rlF 'vocechatDesktopReplyV1' build/static/js/ > /dev/null
