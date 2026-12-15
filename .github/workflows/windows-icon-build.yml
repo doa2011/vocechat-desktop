@@ -31,7 +31,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Verify local home, server selection, and tray badge
-        run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs
+        run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs tests/quick-reply.test.cjs
 
       - name: Build Windows installer and portable client
         shell: pwsh
@@ -40,6 +40,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm exec vite build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path dist-electron/reply-preload/quick-reply.js)) { throw "Missing quick reply preload." }
           pnpm exec electron-builder build --win --x64 --config.win.icon=build/icon.ico --publish never
 
       - name: Verify Windows executables
@@ -59,9 +60,11 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OneDrive-Windows-x64-tray-toggle
+          name: OneDrive-Windows-x64-quick-reply-preview
           path: |
             release/*.exe
             release/SHA256SUMS.txt
+            compat/README-quick-reply.md
+            compat/vocechat-web-0.9.125-quick-reply.patch
           if-no-files-found: error
           retention-days: 7

@@ -64,18 +64,22 @@ const WebviewList = ({ servers, activeURL, handleReload, setReloading }: Props) 
         if (level == 3) {
           ipcRenderer.send("vocechat-logging", { level, message, sourceId });
         }
-        if (message.includes("{{NEW_MSG}}")) {
+        if (message.startsWith("{{NEW_MSG}}")) {
           dispatch(updateNewMsgMap({ server, hasNewMsg: true }));
-          let msgDetail = {};
+          let msgDetail: Record<string, unknown> = {};
           const jsonStr = message.replace("{{NEW_MSG}}", "").trim();
           if (jsonStr) {
             try {
-              msgDetail = JSON.parse(jsonStr);
+              const parsed: unknown = JSON.parse(jsonStr);
+              if (parsed && typeof parsed === "object") msgDetail = parsed as Record<string, unknown>;
             } catch (err) {
               // 解析失败，使用默认通知
             }
           }
-          ipcRenderer.send("vocechat-new-msg", msgDetail);
+          ipcRenderer.send("vocechat-new-msg", {
+            ...msgDetail,
+            guestId: webview.getWebContentsId()
+          });
         }
       };
 

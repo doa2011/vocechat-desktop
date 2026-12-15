@@ -48,6 +48,10 @@ export default defineConfig(({ command }) => {
           }
         },
         {
+          entry: "electron/preload/quick-reply.ts",
+          vite: { build: { outDir: "dist-electron/reply-preload" } }
+        },
+        {
           entry: "electron/preload/index.ts",
           onstart(options) {
             // Notify the Renderer-Process to reload the page when the Preload-Scripts build is complete,

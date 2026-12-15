@@ -78,6 +78,7 @@ async function launch(profile) {
     "./user-data": { readUserData: () => [] },
     "./logger": {},
     "./notification-preferences": preferences,
+    "./quick-reply": { makeQuickReply: () => ({ target() {}, open() { return false; } }) },
     "../../package.json": require("../package.json")
   };
   const req = (id) => Object.hasOwn(mocks, id) ? mocks[id] : require(id);

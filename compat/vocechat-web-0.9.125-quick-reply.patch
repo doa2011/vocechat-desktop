@@ -1,0 +1,100 @@
+diff --git a/src/hooks/useStreaming/chat.handler.ts b/src/hooks/useStreaming/chat.handler.ts
+index 2d7859e..841283c 100644
+--- a/src/hooks/useStreaming/chat.handler.ts
++++ b/src/hooks/useStreaming/chat.handler.ts
+@@ -10,6 +10,8 @@ import { addUserMsg, removeUserMsg } from "@/app/slices/message.user";
+ import store, { AppDispatch } from "@/app/store";
+ import { ChatEvent } from "@/types/sse";
+ import { playMessageSound } from "@/utils";
++import { messageApi } from "@/app/services/message";
++import { desktopReplyOffer } from "./desktop-reply";
+ 
+ const truncate = (str: string, max = 100) => (str.length > max ? str.slice(0, max) + "…" : str);
+ 
+@@ -79,6 +81,25 @@ const handler = (
+   const id = to == "user" ? (self ? target.uid : from_uid) : target.gid;
+   const readIndex = (to == "user" ? readUsers[id] : readChannels[id]) || 0;
+   const read = self ? true : mid < readIndex;
++  const createReplyOffer = () => {
++    if (!ready || fromHistory || !loginUid || !Number.isSafeInteger(mid) || mid <= 0) return undefined;
++    return desktopReplyOffer(async (content) => {
++      // Keep the current login session inside this page and bind to the original message.
++      if (store.getState().authData.user?.uid !== loginUid) return { ok: false };
++      try {
++        await dispatch(messageApi.endpoints.replyMessage.initiate({
++          reply_mid: mid, from_uid: loginUid, content, type: "text"
++        })).unwrap();
++        return { ok: true };
++      } catch (error) {
++        const status = (error as { status?: unknown } | null)?.status;
++        if (typeof status === "number" && status >= 400 && status < 500) {
++          return { ok: false, retryable: true };
++        }
++        throw error;
++      }
++    });
++  };
+   switch (type) {
+     case "normal": {
+       batch(() => {
+@@ -113,7 +134,7 @@ const handler = (
+             : truncate(content, 100);
+         console.info(
+           "{{NEW_MSG}}" +
+-            JSON.stringify({ channel, sender, content: text })
++            JSON.stringify({ channel, sender, content: text, replyTicket: createReplyOffer() })
+         );
+       }
+       break;
+@@ -155,7 +176,7 @@ const handler = (
+               : truncate(content, 100);
+           console.info(
+             "{{NEW_MSG}}" +
+-              JSON.stringify({ channel, sender, content: text })
++              JSON.stringify({ channel, sender, content: text, replyTicket: createReplyOffer() })
+           );
+         }
+       }
+diff --git a/src/hooks/useStreaming/desktop-reply.ts b/src/hooks/useStreaming/desktop-reply.ts
+new file mode 100644
+index 0000000..b14b40f
+--- /dev/null
++++ b/src/hooks/useStreaming/desktop-reply.ts
+@@ -0,0 +1,37 @@
++type Send = (content: string) => Promise<{ ok: boolean; retryable?: boolean }>;
++const offers = new Map<string, { expires: number; send: Send; pending: boolean }>();
++const lifetime = 10 * 60 * 1000;
++
++export const desktopReplyOffer = (send: Send): string => {
++  const now = Date.now();
++  for (const [key, value] of offers) if (value.expires <= now) offers.delete(key);
++  while (offers.size >= 80) offers.delete(offers.keys().next().value!);
++  const ticket = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
++    b.toString(16).padStart(2, "0")
++  ).join("");
++  offers.set(ticket, { expires: now + lifetime, send, pending: false });
++  (window as Window & { vocechatDesktopReplyV1?: typeof reply }).vocechatDesktopReplyV1 = reply;
++  return ticket;
++};
++
++async function reply(ticket: string, input: string) {
++  const text = typeof input === "string" ? input.trim() : "";
++  const offer = offers.get(ticket);
++  if (!offer || offer.pending || offer.expires <= Date.now() || !text || text.length > 4000) {
++    return { status: "unavailable" };
++  }
++  offer.pending = true;
++  try {
++    const result = await offer.send(text);
++    if (result.retryable) {
++      offer.pending = false;
++      return { status: "rejected" };
++    }
++    offers.delete(ticket);
++    return { status: result.ok ? "sent" : "unavailable" };
++  } catch {
++    // A transport failure may have happened after delivery. Do not retry automatically.
++    offers.delete(ticket);
++    return { status: "uncertain" };
++  }
++}

@@ -21,6 +21,7 @@ import { VocechatServer } from "@/types/common";
 import { readUserData, USER_DATA_PATH, USER_LOG_PATH, writeUserData } from "./user-data";
 import logger from "./logger";
 import { notificationPreferences } from "./notification-preferences";
+import { makeQuickReply } from "./quick-reply";
 import manifest from "../../package.json";
 
 // import { update } from "./update";
@@ -96,6 +97,7 @@ const preload = join(__dirname, "../preload/index.js");
 const url = process.env.VITE_DEV_SERVER_URL;
 const indexHtml = join(process.env.DIST, "index.html");
 const Servers: VocechatServer[] = readUserData();
+let quickReply: ReturnType<typeof makeQuickReply> | undefined;
 async function createWindow() {
   win = new BrowserWindow({
     titleBarStyle: "hidden",
@@ -213,6 +215,9 @@ app.whenReady().then(() => {
 
   tray = new Tray(trayIcon());
   createWindow();
+  if (process.platform === "win32") {
+    quickReply = makeQuickReply(() => win, process.env.PUBLIC, join(__dirname, "../reply-preload/quick-reply.js"));
+  }
   const contextMenuItems: Electron.MenuItemConstructorOptions[] = [];
   if (toastPreferences) {
     const preferences = toastPreferences;
@@ -337,22 +342,27 @@ ipcMain.on("vocechat-logging", (evt, arg) => {
   logger.error(JSON.stringify(arg));
   // return true;
 });
-ipcMain.on("vocechat-new-msg", (evt, msgDetail?: { channel?: string; sender?: string; content?: string }) => {
-  console.log("handle:vocechat-new-msg", msgDetail);
+ipcMain.on("vocechat-new-msg", (evt, msgDetail?: {
+  channel?: string; sender?: string; content?: string; replyTicket?: string; guestId?: number
+}) => {
   // 如果是窗口隐藏状态，设置小红点提示
   setNewMsgTrayTip();
   // The tray dot is independent of whether Windows toast notifications are enabled.
   if (!win.isFocused() && (toastPreferences?.showToasts ?? true)) {
-    const title = msgDetail?.channel
-      ? `${msgDetail.channel} - ${msgDetail.sender || "New Message"}`
-      : "OneDrive";
-    const body = msgDetail?.content || "You have a new message";
+    const channel = typeof msgDetail?.channel === "string" ? msgDetail.channel : "";
+    const sender = typeof msgDetail?.sender === "string" ? msgDetail.sender : "";
+    const content = typeof msgDetail?.content === "string" ? msgDetail.content : "";
+    const title = channel ? `${channel} - ${sender || "New Message"}` : "OneDrive";
+    const body = content || "You have a new message";
+    const target = evt.sender?.id === win.webContents.id && typeof msgDetail?.replyTicket === "string" &&
+      typeof msgDetail.guestId === "number" ? quickReply?.target(msgDetail.guestId, msgDetail.replyTicket, title, body) : undefined;
     const notification = new Notification({
       title,
       body,
       icon: join(process.env.PUBLIC, "favicon.ico")
     });
     notification.on("click", () => {
+      if (target && quickReply?.open(target)) return;
       if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
