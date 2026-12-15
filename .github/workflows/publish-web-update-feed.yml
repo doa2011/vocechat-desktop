@@ -1,4 +1,4 @@
-name: Publish independent VoceChat web update feed
+name: Publish fixed VoceChat web update feed
 on:
   push:
     branches: [feature/vocechat-web-quick-reply-preview]
@@ -18,7 +18,8 @@ jobs:
       ARTIFACT_ID: '16862212599'
       ARTIFACT_SHA: 7c332ae4b1c122cc3e8bd5a645a3310903751c1edb470e950ac2665ae4849992
       SOURCE_SHA: e124c329dd057cd420aac8442cc501382bc7ce3a
-      FEED: web-quick-reply-0.9.125-test2
+      FEED: web-quick-reply
+      ZIP_SHA: 86e642ba54b137b2a6e9e2f895cff81e4f9ffe35c9003db2beaae2e20f40cb93
     steps:
       - name: Verify and prepare public web-only assets
         shell: bash
@@ -29,6 +30,7 @@ jobs:
           printf '%s  %s\n' "$ARTIFACT_SHA" artifact.zip | sha256sum -c -
           unzip -tq artifact.zip
           unzip -p artifact.zip web.vocechat.zip > web.vocechat.zip
+          printf '%s  %s\n' "$ZIP_SHA" web.vocechat.zip | sha256sum -c -
           unzip -tq web.vocechat.zip
           unzip -p web.vocechat.zip VERSION | grep -x '0.9.125'
           unzip -l web.vocechat.zip | grep -E ' index.html$'
@@ -36,15 +38,19 @@ jobs:
           unzip -p artifact.zip compat/vocechat-web-0.9.125-quick-reply.patch > vocechat-web-0.9.125-quick-reply.patch
           test -s vocechat-web-0.9.125-quick-reply.patch
           sha256sum web.vocechat.zip web.vocechat.md5 > SHA256SUMS.txt
-      - name: Publish separate pre-release feed (no firmware or desktop assets)
+      - name: Bootstrap the fixed pre-release feed without replacing existing assets
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
+          if gh release view "$FEED" >/dev/null 2>&1; then
+            echo "Release already exists; verify its public assets without replacing them."
+            exit 0
+          fi
           gh release create "$FEED" web.vocechat.zip web.vocechat.md5 SHA256SUMS.txt vocechat-web-0.9.125-quick-reply.patch \
             --target main --prerelease --latest=false \
-            --title "VoceChat Web 0.9.125 quick reply and Quit Status test feed" \
-            --notes "Independent VoceChat Web test update feed; use a separate VoceChat test container. Contains website assets only, not firmware, a Docker image, or any chat data. Built from Privoce/vocechat-web commit 5c1be67d2fb4afec61e80757725b91b8c369b99b with the corresponding patch attached and kept in the source build commit $SOURCE_SHA. The release tag anchors hosting only. The Windows quick-reply preview must also be installed."
+            --title "VoceChat Web quick reply fixed update channel" \
+            --notes "Fixed VoceChat Web preview update feed. Initially identical to web-quick-reply-0.9.125-test2, which remains the rollback address. Contains website assets only, not firmware, a Docker image, or any chat data. Built from Privoce/vocechat-web commit 5c1be67d2fb4afec61e80757725b91b8c369b99b with the corresponding patch attached and kept in the source build commit $SOURCE_SHA. The release tag anchors hosting only. The Windows quick-reply preview must also be installed."
       - name: Check public feed with no GitHub credentials
         shell: bash
         run: |
@@ -54,6 +60,7 @@ jobs:
           for asset in web.vocechat.zip web.vocechat.md5 SHA256SUMS.txt; do
             curl -fLsS --retry 3 --max-time 30 "$base/$asset" -o "$asset"
           done
+          printf '%s  %s\n' "$ZIP_SHA" web.vocechat.zip | sha256sum -c -
           sha256sum -c SHA256SUMS.txt
           test "$(cat web.vocechat.md5)" = "$(md5sum web.vocechat.zip | cut -d ' ' -f1)"
           python -c 'from zipfile import ZipFile; z=ZipFile("web.vocechat.zip"); assert any(b"vocechatDesktopLogoutV1" in z.read(p) for p in z.namelist() if p.endswith(".js"))'
