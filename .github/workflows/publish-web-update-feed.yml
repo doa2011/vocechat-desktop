@@ -1,0 +1,45 @@
+name: Publish independent VoceChat web update feed
+on:
+  push:
+    branches: [feature/vocechat-web-quick-reply-preview]
+    paths:
+      - .github/workflows/publish-web-update-feed.yml
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release-preview:
+    if: github.repository == 'doa2011/vocechat-desktop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: doa2011/vocechat-desktop
+      ARTIFACT_ID: '16860757419'
+      ARTIFACT_SHA: cd87e5fcc9e1fc75c816ab4af2f10686e5445455f155cd7a861f003ec23fab9c
+      SOURCE_SHA: 63faf1aa288a245bb3b16454bc4a792a4d027f44
+      FEED: web-quick-reply-0.9.125-test1
+    steps:
+      - name: Verify and prepare public web-only assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > artifact.zip
+          printf '%s  %s\n' "$ARTIFACT_SHA" artifact.zip | sha256sum -c -
+          unzip -tq artifact.zip
+          unzip -p artifact.zip web.vocechat.zip > web.vocechat.zip
+          unzip -tq web.vocechat.zip
+          unzip -p web.vocechat.zip VERSION | grep -x '0.9.125'
+          unzip -l web.vocechat.zip | grep -E ' index.html$'
+          printf '%s' "$(md5sum web.vocechat.zip | cut -d ' ' -f1)" > web.vocechat.md5
+          sha256sum web.vocechat.zip web.vocechat.md5 > SHA256SUMS.txt
+      - name: Publish separate pre-release feed (no firmware or desktop assets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release create "$FEED" web.vocechat.zip web.vocechat.md5 SHA256SUMS.txt \
+            --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title "VoceChat Web 0.9.125 quick-reply test feed" \
+            --notes "Independent VoceChat Web test update feed; use a separate VoceChat test container. Contains website assets only, not firmware, a Docker image, or any chat data. Built from Privoce/vocechat-web commit 5c1be67d2fb4afec61e80757725b91b8c369b99b with the corresponding patch under compat/ in this tag. The Windows quick-reply preview must also be installed."
