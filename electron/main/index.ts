@@ -94,7 +94,7 @@ async function createWindow() {
     backgroundColor: "transparent",
     // transparent: true,
     // useContentSize: true,
-    title: process.platform == "darwin" ? undefined : "VoceChat",
+    title: process.platform == "darwin" ? undefined : "OneDrive",
     icon: join(process.env.PUBLIC, "favicon.ico"),
     webPreferences: {
       devTools: process.env.NODE_ENV === "development",
@@ -206,7 +206,7 @@ app.whenReady().then(() => {
           minimizable: false,
           maximizable: false,
           resizable: false,
-          title: "About VoceChat",
+          title: "About OneDrive",
           width: 400,
           height: 400,
           webPreferences: {
@@ -228,7 +228,7 @@ app.whenReady().then(() => {
       }
     },
     {
-      label: "Quit VoceChat",
+      label: "Quit OneDrive",
       type: "normal",
       role: "quit"
     }
@@ -246,7 +246,7 @@ app.whenReady().then(() => {
   tray.on("right-click", function () {
     tray.popUpContextMenu(contextMenu);
   });
-  tray.setToolTip("VoceChat");
+  tray.setToolTip("OneDrive");
 
   // // install extension
   // if (process.env.NODE_ENV === "development") {
@@ -311,7 +311,7 @@ ipcMain.on("vocechat-new-msg", (evt, msgDetail?: { channel?: string; sender?: st
   if (!win.isFocused()) {
     const title = msgDetail?.channel
       ? `${msgDetail.channel} - ${msgDetail.sender || "New Message"}`
-      : "VoceChat";
+      : "OneDrive";
     const body = msgDetail?.content || "You have a new message";
     const notification = new Notification({
       title,

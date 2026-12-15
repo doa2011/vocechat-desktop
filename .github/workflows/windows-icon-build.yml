@@ -46,6 +46,8 @@ jobs:
           if ($files.Count -ne 2) { throw "Expected the installer and portable client." }
           $installed = Get-Item release/win-unpacked/VoceChat.exe
           if ($installed.Length -lt 1024) { throw "Missing built Windows executable." }
+          if ($installed.VersionInfo.ProductName -ne 'OneDrive') { throw "Unexpected Windows product name." }
+          if (@($files | Where-Object Name -NotLike 'OneDrive*').Count -ne 0) { throw "Unexpected Windows download name." }
           $paths = @($files | ForEach-Object FullName)
           Get-FileHash -Algorithm SHA256 -Path $paths |
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
@@ -53,7 +55,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VoceChat-Windows-x64
+          name: OneDrive-Windows-x64
           path: |
             release/*.exe
             release/SHA256SUMS.txt

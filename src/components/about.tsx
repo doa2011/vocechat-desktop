@@ -19,8 +19,8 @@ const About = () => {
   };
   return (
     <section className="flex h-screen w-screen flex-col items-center justify-center gap-2 dark:bg-neutral-800">
-      <img className="h-20 w-20" src={IconLogo} alt="vocechat logo" />
-      <h1 className="dark:text-neutral-200">About VoceChat Desktop</h1>
+      <img className="h-20 w-20" src={IconLogo} alt="OneDrive icon" />
+      <h1 className="dark:text-neutral-200">About OneDrive</h1>
       <div className="flex items-center gap-2">
         <Button onClick={handleOpen.bind(null, "data")} title={filePath} size="sm">
           Data

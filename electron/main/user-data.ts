@@ -2,6 +2,15 @@
 import fs from "fs";
 import path from "path";
 import { app } from "electron";
+
+// The Windows display brand changes, but existing profiles and notification IDs do not.
+if (process.platform === "win32") {
+  const profilePath = path.join(app.getPath("appData"), "VoceChat");
+  fs.mkdirSync(profilePath, { recursive: true });
+  app.setName("VoceChat");
+  app.setPath("userData", profilePath);
+  app.setPath("sessionData", profilePath);
+}
 const date = new Date();
 const d = date.getDate();
 const m = date.getMonth() + 1;
