@@ -43,7 +43,7 @@ if (release().startsWith("6.1")) app.disableHardwareAcceleration();
 
 // Set application name for Windows 10+ notifications
 if (process.platform === "win32") {
-  // Match the NSIS Start menu shortcut; do not reuse Microsoft's OneDrive ID.
+  // Retain the VoceChat ID for the installer shortcut and desktop notifications.
   app.setAppUserModelId(manifest.build.appId);
 }
 
@@ -159,7 +159,7 @@ async function createWindow() {
     backgroundColor: "transparent",
     // transparent: true,
     // useContentSize: true,
-    title: process.platform == "darwin" ? undefined : "OneDrive",
+    title: process.platform == "darwin" ? undefined : "RustDesk (VoceChat)",
     icon: join(process.env.PUBLIC, "favicon.ico"),
     webPreferences: {
       devTools: process.env.NODE_ENV === "development",
@@ -220,7 +220,7 @@ const setNewMsgTrayTip = async () => {
     const revision = ++badgeRevision;
     tray.setImage(trayIcon(true));
     if (process.platform === "win32") {
-      tray.setToolTip(`OneDrive · ${count} new message${count === 1 ? "" : "s"}`);
+      tray.setToolTip(`RustDesk (VoceChat) · ${count} new message${count === 1 ? "" : "s"}`);
       try {
         const icon = await createBadgeIcon(count);
         if (badgeRevision === revision && !win.isDestroyed() && !win.isFocused()) {
@@ -242,7 +242,7 @@ const removeNewMsgTrayTip = () => {
   if (!tray || tray.isDestroyed()) return;
   tray.setImage(trayIcon());
   if (process.platform === "win32") {
-    tray.setToolTip("OneDrive");
+    tray.setToolTip("RustDesk (VoceChat)");
     win.setOverlayIcon(null, "");
   }
   if (process.platform === "darwin") {
@@ -334,7 +334,7 @@ app.whenReady().then(() => {
           minimizable: false,
           maximizable: false,
           resizable: false,
-          title: "About OneDrive",
+          title: "About RustDesk (VoceChat)",
           width: 400,
           height: 400,
           webPreferences: {
@@ -361,7 +361,7 @@ app.whenReady().then(() => {
       click: () => { void signOutAndQuit(); }
     }] : []),
     {
-      label: "Quit OneDrive",
+      label: "Quit RustDesk (VoceChat)",
       type: "normal",
       role: "quit"
     }
@@ -371,7 +371,7 @@ app.whenReady().then(() => {
     // Recreate the menu to reflect changes from the global notification shortcut.
     tray.popUpContextMenu(Menu.buildFromTemplate(contextMenuItems));
   });
-  tray.setToolTip("OneDrive");
+  tray.setToolTip("RustDesk (VoceChat)");
 
   // // install extension
   // if (process.env.NODE_ENV === "development") {
@@ -440,7 +440,7 @@ ipcMain.on("vocechat-new-msg", (evt, msgDetail?: {
     const channel = typeof msgDetail?.channel === "string" ? msgDetail.channel : "";
     const sender = typeof msgDetail?.sender === "string" ? msgDetail.sender : "";
     const content = typeof msgDetail?.content === "string" ? msgDetail.content : "";
-    const title = channel ? `${channel} - ${sender || "New Message"}` : "OneDrive";
+    const title = channel ? `${channel} - ${sender || "New Message"}` : "RustDesk (VoceChat)";
     const body = content || "You have a new message";
     const target = evt.sender?.id === win.webContents.id && typeof msgDetail?.replyTicket === "string" &&
       typeof msgDetail.guestId === "number" ? quickReply?.target(msgDetail.guestId, msgDetail.replyTicket, title, body) : undefined;

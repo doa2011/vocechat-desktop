@@ -19,8 +19,9 @@ const About = () => {
   };
   return (
     <section className="flex h-screen w-screen flex-col items-center justify-center gap-2 dark:bg-neutral-800">
-      <img className="h-20 w-20" src={IconLogo} alt="OneDrive icon" />
-      <h1 className="dark:text-neutral-200">About OneDrive</h1>
+      <img className="h-20 w-20 object-contain" src={IconLogo} alt="RustDesk (VoceChat) icon" />
+      <h1 className="dark:text-neutral-200">About RustDesk (VoceChat)</h1>
+      <p className="text-xs text-gray-500">VoceChat 第三方构建 · 非 RustDesk 官方客户端</p>
       <div className="flex items-center gap-2">
         <Button onClick={handleOpen.bind(null, "data")} title={filePath} size="sm">
           Data

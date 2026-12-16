@@ -2,7 +2,7 @@ name: Windows test build
 
 on:
   push:
-    branches: [feature/windows-onedrive-icon]
+    branches: [feature/windows-rustdesk-icon]
   workflow_dispatch:
 
 permissions:
@@ -49,11 +49,11 @@ jobs:
         run: |
           $files = @(Get-ChildItem -Path release -File -Filter '*.exe')
           if ($files.Count -ne 2) { throw "Expected the installer and portable client." }
-          $installed = Get-Item release/win-unpacked/VoceChat.exe
+          $installed = Get-Item release/win-unpacked/RustDesk-VoceChat.exe
           if ($installed.Length -lt 1024) { throw "Missing built Windows executable." }
-          if ($installed.VersionInfo.ProductName -ne 'OneDrive') { throw "Unexpected Windows product name." }
-          if ($installed.VersionInfo.FileDescription -ne 'OneDrive') { throw "Unexpected Windows File Description." }
-          if (@($files | Where-Object Name -NotLike 'OneDrive*').Count -ne 0) { throw "Unexpected Windows download name." }
+          if ($installed.VersionInfo.ProductName -ne 'RustDesk (VoceChat)') { throw "Unexpected Windows product name." }
+          if ($installed.VersionInfo.FileDescription -ne 'RustDesk (VoceChat)') { throw "Unexpected Windows File Description." }
+          if (@($files | Where-Object Name -NotLike 'RustDesk (VoceChat)*').Count -ne 0) { throw "Unexpected Windows download name." }
           $paths = @($files | ForEach-Object FullName)
           Get-FileHash -Algorithm SHA256 -Path $paths |
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
@@ -61,7 +61,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OneDrive-Windows-x64-bubble-and-shortcut
+          name: RustDesk-VoceChat-Windows-x64
           path: |
             release/*.exe
             release/SHA256SUMS.txt

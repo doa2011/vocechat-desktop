@@ -30,7 +30,7 @@ function temporaryProfile(t) {
 }
 
 async function launch(profile, occupiedShortcuts = [], platform = "win32") {
-  let tray, window, shortcutWindow, finishOverlay, menu, appId, notifications = 0, settingsOpened = 0;
+  let tray, window, shortcutWindow, finishOverlay, menu, appId, lastNotification, notifications = 0, settingsOpened = 0;
   const uiEvents = new EventEmitter();
   const shortcuts = new Map(occupiedShortcuts.map((key) => [key, () => {}]));
   class Tray extends EventEmitter {
@@ -44,6 +44,8 @@ async function launch(profile, occupiedShortcuts = [], platform = "win32") {
   class BrowserWindow extends EventEmitter {
     constructor(options) {
       super();
+      this.title = options?.title;
+      this.icon = options?.icon;
       this.isShortcutSettings = options?.title === "快捷键设置";
       if (this.isShortcutSettings) shortcutWindow = this;
       else window = this;
@@ -91,7 +93,10 @@ async function launch(profile, occupiedShortcuts = [], platform = "win32") {
       Menu: { buildFromTemplate: (items) => items.map((item) => ({ ...item })) },
       session: { defaultSession: { setPermissionRequestHandler() {} } },
       nativeImage: { createFromDataURL: (v) => v },
-      Notification: class extends EventEmitter { show() { notifications++; } }
+      Notification: class extends EventEmitter {
+        constructor(options) { super(); lastNotification = options; }
+        show() { notifications++; }
+      }
     },
     "./user-data": { readUserData: () => [], writeUserData() {} },
     "./logger": {},
@@ -122,6 +127,7 @@ async function launch(profile, occupiedShortcuts = [], platform = "win32") {
     },
     receive: () => ipcMain.emit("vocechat-new-msg", {}, { content: "local test" }),
     notifications: () => notifications,
+    lastNotification: () => lastNotification,
     finishOverlay: (v) => finishOverlay(v)
   };
 }
@@ -138,7 +144,7 @@ test("Windows IPC switches the system tray immediately when unfocused and clears
   h.window.hide();
   h.tray.emit("click");
   assert.equal(path.basename(h.tray.icon), "tray-windows.ico");
-  assert.equal(h.tray.tip, "OneDrive");
+  assert.equal(h.tray.tip, "RustDesk (VoceChat)");
   h.finishOverlay("stale overlay");
   await new Promise(setImmediate);
   assert.equal(h.window.overlay, null);
@@ -212,9 +218,9 @@ test("Windows left click toggles hidden and visible, including an unfocused visi
 });
 
 
-test("Quit Status sits directly above Quit OneDrive", async (t) => {
+test("Quit Status sits directly above Quit RustDesk (VoceChat)", async (t) => {
   const h = await launch(temporaryProfile(t));
-  assert.deepEqual(h.menuLabels().slice(-2), ["Quit Status", "Quit OneDrive"]);
+  assert.deepEqual(h.menuLabels().slice(-2), ["Quit Status", "Quit RustDesk (VoceChat)"]);
 });
 
 test("Alt+S and tray click toggle the same window without touching reply or notification settings", async (t) => {
@@ -479,4 +485,27 @@ test("visible settings wire Alt+X through the real dialog and preload, update st
   assert.equal(h.shortcuts.has("Alt+S"), true);
   assert.match(popupForm.parts[".shortcut-status"].textContent, /已禁用/);
   assert.equal(notificationState.textContent, "弹窗通知：已开启");
+});
+
+test("RustDesk theme retains distinct VoceChat install identity and routes the uploaded artwork to Windows", async (t) => {
+  const h = await launch(temporaryProfile(t));
+  const pkg = require("../package.json");
+  assert.equal(pkg.name, "VoceChat");
+  assert.equal(pkg.build.appId, "chat.voce.privoce");
+  assert.equal(pkg.build.productName, "RustDesk (VoceChat)");
+  assert.equal(pkg.build.win.executableName, "RustDesk-VoceChat");
+  assert.equal(pkg.build.nsis.shortcutName, "RustDesk (VoceChat)");
+  assert.equal(pkg.build.nsis.uninstallDisplayName, "RustDesk (VoceChat)");
+  assert.equal(pkg.build.nsis.deleteAppDataOnUninstall, false);
+  assert.equal(h.window.title, "RustDesk (VoceChat)");
+  assert.equal(path.basename(h.window.icon), "favicon.ico");
+  h.receive();
+  assert.equal(h.lastNotification().title, "RustDesk (VoceChat)");
+  assert.equal(path.basename(h.lastNotification().icon), "favicon.ico");
+  const icon = readFileSync("src/assets/icon.png");
+  assert.equal(icon.readUInt32BE(16), 38);
+  assert.equal(icon.readUInt32BE(20), 35);
+  assert.equal(require("node:crypto").createHash("sha256").update(icon).digest("hex"),
+    "b1a43bb62c44fd8660f5dd674539a1460ec96b8e50a3ab89a7198e2b6f4276fd");
+  assert.deepEqual(readFileSync("public/favicon.ico"), readFileSync("build/icon.ico"));
 });

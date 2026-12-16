@@ -2,7 +2,7 @@
   "name": "VoceChat",
   "version": "0.9.3",
   "main": "dist-electron/main/index.js",
-  "description": "OneDrive",
+  "description": "RustDesk (VoceChat)",
   "author": "Tristan <yanggc888@163.com>",
   "license": "MIT",
   "private": true,
@@ -74,7 +74,7 @@
   },
   "build": {
     "appId": "chat.voce.privoce",
-    "productName": "OneDrive",
+    "productName": "RustDesk (VoceChat)",
     "copyright": "Copyright © 2024 ${author}",
     "mac": {
       "category": "public.app-category.utilities",
@@ -85,13 +85,18 @@
       "identity": null
     },
     "win": {
-      "executableName": "VoceChat",
+      "executableName": "RustDesk-VoceChat",
       "target": [
         "nsis",
         "portable"
       ],
       "certificateFile": null,
       "certificatePassword": null
+    },
+    "nsis": {
+      "shortcutName": "RustDesk (VoceChat)",
+      "uninstallDisplayName": "RustDesk (VoceChat)",
+      "deleteAppDataOnUninstall": false
     },
     "linux": {
       "target": [

@@ -9,7 +9,7 @@ import type { VocechatServer } from "@/types/common";
 if (process.platform === "win32") {
   const profilePath = path.join(app.getPath("appData"), "VoceChat");
   fs.mkdirSync(profilePath, { recursive: true });
-  app.setName("OneDrive");
+  app.setName("RustDesk (VoceChat)");
   app.setPath("userData", profilePath);
   app.setPath("sessionData", profilePath);
 }

@@ -34,7 +34,7 @@ test("old built-in endpoints are hidden without hiding independently hosted serv
   const profilePaths = [];
   const electron = { app: {
     getPath: () => "/profile",
-    setName: (name) => assert.equal(name, "OneDrive"),
+    setName: (name) => assert.equal(name, "RustDesk (VoceChat)"),
     setPath: (key, value) => profilePaths.push([key, value])
   } };
   const fsWith = (value) => ({
@@ -67,8 +67,9 @@ test("startup shows the local home while self-hosted servers stay listed", () =>
 test("home renders the demo label and only a local asset, with no login or external navigation", () => {
   const View = load("src/components/offline-home.tsx", { "@/assets/icon.png": "/icon.png" }).default;
   const html = renderToStaticMarkup(React.createElement(View));
-  assert.match(html, /静态演示 · 非微软官方页面/);
-  assert.match(html, /OneDrive 登录预览/);
+  assert.match(html, /VoceChat 第三方构建 · 非 RustDesk 官方客户端/);
+  assert.match(html, /RustDesk \(VoceChat\)/);
+  assert.match(html, /不提供远程桌面/);
   assert.match(html, /src="\/icon\.png"/);
   assert.doesNotMatch(html, /<(form|input|button|iframe|webview|a)\b|https?:\/\//i);
 });
