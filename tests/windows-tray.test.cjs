@@ -2,6 +2,7 @@ const { EventEmitter } = require("node:events");
 const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const ts = require("typescript");
@@ -28,9 +29,9 @@ function temporaryProfile(t) {
   return profile;
 }
 
-async function launch(profile) {
-  let tray, window, finishOverlay, menu, appId, notifications = 0;
-  const shortcuts = new Map();
+async function launch(profile, occupiedShortcuts = []) {
+  let tray, window, finishOverlay, menu, appId, shortcutDetails, notifications = 0, settingsOpened = 0;
+  const shortcuts = new Map(occupiedShortcuts.map((key) => [key, () => {}]));
   class Tray extends EventEmitter {
     constructor(icon) { super(); tray = this; this.icon = icon; }
     isDestroyed() { return false; }
@@ -49,7 +50,8 @@ async function launch(profile) {
       this.overlay = null;
       this.webContents = {
         setWindowOpenHandler() {},
-        loadFile() {},
+        mainFrame: { url: "" },
+        loadFile(file) { this.mainFrame.url = pathToFileURL(file).href; },
         executeJavaScript: () => new Promise((resolve) => { finishOverlay = resolve; })
       };
     }
@@ -87,7 +89,10 @@ async function launch(profile) {
     "./notification-preferences": preferences,
     "./quick-reply": { makeQuickReply: () => ({ target() {}, open() { return false; } }) },
     "./quit-status": { quitStatus() {} },
-    "./shortcut-settings": { ...shortcutModule, makeShortcutSettings: () => ({ open() {} }) },
+    "./shortcut-settings": { ...shortcutModule, makeShortcutSettings: (prefs) => {
+      shortcutDetails = prefs.details;
+      return { open() { settingsOpened++; } };
+    } },
     "../../package.json": require("../package.json")
   };
   const req = (id) => Object.hasOwn(mocks, id) ? mocks[id] : require(id);
@@ -96,7 +101,13 @@ async function launch(profile) {
   );
   await Promise.resolve();
   return {
-    tray, window, appId, shortcuts,
+    tray, window, appId, shortcuts, ipcMain,
+    settingsOpened: () => settingsOpened,
+    shortcutDetails: () => shortcutDetails(),
+    openSettingsFromTray: () => {
+      tray.emit("right-click");
+      menu.find((item) => item.label === "快捷键设置…").click();
+    },
     menuLabels: () => { tray.emit("right-click"); return menu.map((item) => item.label); },
     notificationToggle: () => {
       tray.emit("right-click");
@@ -245,4 +256,49 @@ test("a save failure releases only the new registration", (t) => {
   const prefs = shortcutModule.shortcutPreferences(path.join(profile, "missing", "shortcut.json"), registry, () => {});
   assert.equal(prefs.set("Ctrl+Y").status, "write-failed");
   assert.deepEqual([...registered], ["Alt+S"]);
+});
+
+function titlebarFor(platform, ipcRenderer) {
+  const code = ts.transpileModule(readFileSync("src/components/titlebar.tsx", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true }
+  }).outputText;
+  const exports = {};
+  const make = (type, props) => ({ type, props });
+  new Function("exports", "require", "process", code)(exports, (id) => {
+    if (id === "react/jsx-runtime") return { jsx: make, jsxs: make };
+    if (id === "electron") return { ipcRenderer };
+    if (id.startsWith("@/assets/")) return () => null;
+    throw new Error("Unexpected title bar dependency: " + id);
+  }, { platform });
+  return exports.default();
+}
+
+test("the visible Windows title-bar button and tray open the same local shortcut settings", async (t) => {
+  const h = await launch(temporaryProfile(t), ["Alt+S"]);
+  assert.deepEqual(h.shortcutDetails(), { accelerator: "Alt+S", active: "", defaultAccelerator: "Alt+S" });
+  const main = h.window.webContents;
+  const original = main.mainFrame.url;
+  main.mainFrame.url += "#/";
+  const sender = { send: (channel) => h.ipcMain.emit(channel, { sender: main, senderFrame: main.mainFrame }) };
+  const findButton = (root) => root.props.children.find(
+    (node) => node?.type === "button" && node.props.children === "快捷键设置"
+  );
+
+  assert.equal(findButton(titlebarFor("linux", sender)), undefined);
+  assert.equal(findButton(titlebarFor("darwin", sender)), undefined);
+  const button = findButton(titlebarFor("win32", sender));
+  assert.equal(button.props.type, "button");
+  assert.match(button.props.className, /app-no-drag/);
+  button.props.onClick();
+  assert.equal(h.settingsOpened(), 1);
+  h.openSettingsFromTray();
+  assert.equal(h.settingsOpened(), 2);
+
+  const event = { sender: main, senderFrame: main.mainFrame };
+  h.ipcMain.emit("shortcut-settings:open", { ...event, sender: {} });
+  h.ipcMain.emit("shortcut-settings:open", { ...event, senderFrame: { url: original } });
+  assert.equal(h.settingsOpened(), 2);
+  main.mainFrame.url = "https://example.invalid/index.html";
+  button.props.onClick();
+  assert.equal(h.settingsOpened(), 2);
 });

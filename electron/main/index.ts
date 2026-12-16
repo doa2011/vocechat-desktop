@@ -1,5 +1,6 @@
 import { release } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 // import installExtension, {
 //   REDUX_DEVTOOLS,
 //   REACT_DEVELOPER_TOOLS
@@ -287,6 +288,21 @@ app.whenReady().then(() => {
   if (process.platform === "win32") {
     windowShortcut = shortcutPreferences(join(app.getPath("userData"), "window-shortcut.json"), globalShortcut, toggleMainWindow);
     const settings = makeShortcutSettings(windowShortcut, process.env.PUBLIC, join(__dirname, "../shortcut-preload/shortcut-settings.js"));
+    const mainPage = new URL(url || pathToFileURL(indexHtml).href);
+    mainPage.hash = "";
+    ipcMain.on("shortcut-settings:open", (event) => {
+      // The app chrome is local; do not allow a chat webview or subframe to open it.
+      if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+          !event.senderFrame || event.senderFrame !== win.webContents.mainFrame) return;
+      try {
+        const source = new URL(event.senderFrame.url);
+        source.hash = "";
+        if (source.href !== mainPage.href) return;
+      } catch {
+        return;
+      }
+      settings.open();
+    });
     contextMenuItems.push({ label: "快捷键设置…", click: () => settings.open() });
   }
   if (toastPreferences) {

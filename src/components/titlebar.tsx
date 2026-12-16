@@ -32,6 +32,17 @@ const TitleBar = () => {
       onDoubleClick={handleControl.bind(null, "max")}
       className="app-drag relative flex h-12 w-full items-center justify-center gap-2 border-b border-black/5 bg-gray-300 dark:bg-gray-700"
     >
+      {process.platform === "win32" && (
+        <button
+          type="button"
+          className="app-no-drag absolute left-3.5 top-1/2 -translate-y-1/2 rounded border border-black/10 px-2.5 py-1 text-sm text-gray-800 hover:bg-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-white/20 dark:text-gray-100 dark:hover:bg-gray-800"
+          title="设置显示或隐藏主窗口的全局快捷键"
+          onClick={() => ipcRenderer.send("shortcut-settings:open")}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          快捷键设置
+        </button>
+      )}
       <img className="h-5 w-5" src={IconLogo} />
       <span className="text-sm text-gray-800 dark:text-gray-200">OneDrive</span>
       <div className="app-no-drag absolute right-3.5 top-1/2 flex -translate-y-1/2 items-center">
