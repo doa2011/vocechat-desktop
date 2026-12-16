@@ -38,14 +38,15 @@ index b1fa63af..747f0c7b 100644
  export const {
 diff --git a/src/components/MessageInput/StickerPicker.tsx b/src/components/MessageInput/StickerPicker.tsx
 new file mode 100644
-index 00000000..f2abd83b
 --- /dev/null
 +++ b/src/components/MessageInput/StickerPicker.tsx
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,278 @@
 +import * as Popover from "@radix-ui/react-popover";
 +import { ChangeEvent, useEffect, useRef, useState } from "react";
 +import { useTranslation } from "react-i18next";
-+import { addStickers, listStickers, MAX_BATCH, removeSticker, Sticker, validateSticker } from "./sticker-library";
++import { addStickers, listStickers, MAX_BATCH, getStickerFolder, setStickerFolder, removeSticker, Sticker, validateSticker } from "./sticker-library";
++
++import { canReadFolder, directoryPicker, folderFiles, listFolderStickers, ReadDirectory, selectedFolderFiles } from "./sticker-folder";
 +
 +function Thumbnail({ sticker }: { sticker: Sticker }) {
 +  const [url, setUrl] = useState("");
@@ -56,6 +57,8 @@ index 00000000..f2abd83b
 +  }, [sticker.blob]);
 +  return url ? <img alt="" loading="lazy" className="h-12 w-12 object-contain" src={url} /> : null;
 +}
++
++let sessionFolder: { scope: string; name: string; items: Sticker[] } | undefined;
 +
 +type Props = { scope: string; onChoose: (sticker: Sticker) => void };
 +
@@ -83,6 +86,129 @@ index 00000000..f2abd83b
 +    );
 +    return () => { alive = false; };
 +  }, [open, scope]);
++
++  const [folder, setFolder] = useState<ReadDirectory>();
++  const [folderName, setFolderName] = useState("");
++  const [folderItems, setFolderItems] = useState<Sticker[]>([]);
++  const [folderNotice, setFolderNotice] = useState("");
++  const [folderBusy, setFolderBusy] = useState(false);
++  const [folderTab, setFolderTab] = useState(false);
++  const fallbackInput = useRef<HTMLInputElement>(null);
++  const folderJob = useRef(0);
++
++  async function loadDirectory(dir: ReadDirectory, job: number, ask: boolean) {
++    setFolderItems([]);
++    const current = () => active.current && folderJob.current === job;
++    const allowed = await canReadFolder(dir, ask);
++    if (!current()) return;
++    if (!allowed) {
++      setFolderNotice(tr("需要重新授权此目录。", "Reconnect this folder to allow read access."));
++      return;
++    }
++    const list = await listFolderStickers(scope, folderFiles(dir), current);
++    if (current()) {
++      setFolderItems(list);
++      setFolderNotice(list.length ? "" : tr("目录中没有可用图片。", "No supported images in the folder."));
++    }
++  }
++
++  useEffect(() => {
++    if (!open || !folderTab || folderName) return;
++    if (sessionFolder?.scope === scope) {
++      setFolderName(sessionFolder.name);
++      setFolderItems(sessionFolder.items);
++      setFolderNotice(tr("仅本次会话；更新目录后请重新选择。", "This session only. Reselect the folder to refresh."));
++      return;
++    }
++    const job = ++folderJob.current;
++    getStickerFolder<ReadDirectory>(scope).then(async (dir) => {
++      if (!dir || !active.current || job !== folderJob.current) return;
++      setFolder(dir);
++      setFolderName(dir.name);
++      await loadDirectory(dir, job, false);
++    }).catch(() => {
++      if (active.current && job === folderJob.current) setFolderNotice(tr("无法恢复目录，请重新选择。", "Could not restore folder. Select it again."));
++    });
++    // The popup is keyed by scope in its parent; do not invalidate an operation merely when it closes.
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [open, folderTab, scope]);
++
++  async function selectDirectory() {
++    const picker = directoryPicker();
++    if (!picker) { fallbackInput.current?.click(); return; }
++    const job = ++folderJob.current;
++    setFolderBusy(true);
++    try {
++      const dir = await picker({ mode: "read", id: "vocechat-stickers" });
++      if (!active.current || job !== folderJob.current) return;
++      sessionFolder = undefined;
++      setFolder(dir);
++      setFolderName(dir.name);
++      await loadDirectory(dir, job, false);
++      if (!active.current || job !== folderJob.current) return;
++      try { await setStickerFolder(scope, dir); } catch {
++        if (active.current) setFolderNotice(tr("浏览器未保存授权，下次打开可能需要重新选择。", "This browser did not save folder access. Select it again next time."));
++      }
++    } catch (error) {
++      if (active.current && (error as Error).name !== "AbortError") {
++        setFolderNotice(tr("无法打开目录，可试用兼容选择。", "Could not open the folder. Try the compatibility picker."));
++      }
++    } finally {
++      if (active.current) setFolderBusy(false);
++    }
++  }
++
++  async function selectFiles(e: ChangeEvent<HTMLInputElement>) {
++    const all = Array.from(e.target.files ?? []);
++    e.target.value = "";
++    if (!all.length) return;
++    const job = ++folderJob.current;
++    setFolderBusy(true);
++    setFolder(undefined);
++    const name = all[0].webkitRelativePath.split("/")[0];
++    setFolderName(name);
++    setFolderItems([]);
++    try {
++      const list = await listFolderStickers(scope, selectedFolderFiles(all), () => active.current && job === folderJob.current);
++      await setStickerFolder(scope).catch(() => undefined);
++      if (!active.current || job !== folderJob.current) return;
++      sessionFolder = { scope, name, items: list };
++      setFolderItems(list);
++      setFolderNotice(tr("仅本次会话；更新目录后请重新选择。", "This session only. Reselect the folder to refresh."));
++    } finally {
++      if (active.current) setFolderBusy(false);
++    }
++  }
++
++  async function refreshDirectory() {
++    if (!folder) { fallbackInput.current?.click(); return; }
++    const job = ++folderJob.current;
++    setFolderBusy(true);
++    try { await loadDirectory(folder, job, true); }
++    catch {
++      if (active.current) setFolderNotice(tr("无法读取目录，请重新选择。", "Could not read the folder. Select it again."));
++    } finally {
++      if (active.current) setFolderBusy(false);
++    }
++  }
++
++  async function forgetDirectory() {
++    ++folderJob.current;
++    setFolderBusy(true);
++    try {
++      await setStickerFolder(scope);
++      if (!active.current) return;
++      if (sessionFolder?.scope === scope) sessionFolder = undefined;
++      setFolder(undefined);
++      setFolderName("");
++      setFolderItems([]);
++      setFolderNotice("");
++    } catch {
++      if (active.current) setFolderNotice(tr("无法移除目录设置。", "Could not unlink the folder."));
++    } finally {
++      if (active.current) setFolderBusy(false);
++    }
++  }
 +
 +  async function importFiles(e: ChangeEvent<HTMLInputElement>) {
 +    const all = Array.from(e.target.files ?? []);
@@ -134,6 +260,32 @@ index 00000000..f2abd83b
 +      </Popover.Trigger>
 +      <Popover.Portal>
 +        <Popover.Content side="top" align="start" sideOffset={8} className="z-[100] w-72 max-w-[90vw] rounded-lg border border-gray-300 bg-white p-3 text-sm text-gray-800 shadow-lg dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100">
++          <div className="mb-2 flex flex-wrap gap-2">
++            <button type="button" aria-pressed={!folderTab} onClick={() => setFolderTab(false)}>{tr("已导入", "Imported")}</button>
++            <button type="button" aria-pressed={folderTab} onClick={() => setFolderTab(true)}>{tr("目录表情", "Folder stickers")}</button>
++          </div>
++          {folderTab ? <>
++            <div className="flex flex-wrap gap-2">
++              <button type="button" disabled={folderBusy} onClick={() => void selectDirectory()}>{tr("选择目录", "Choose folder")}</button>
++              <button type="button" disabled={folderBusy} onClick={() => fallbackInput.current?.click()}>{tr("兼容选择", "Compatibility picker")}</button>
++              <input type="file" ref={fallbackInput} className="hidden" multiple disabled={folderBusy}
++                {...{ webkitdirectory: "" }} onChange={(e) => void selectFiles(e)} />
++              {folderName && <>
++                <button type="button" disabled={folderBusy} onClick={() => void refreshDirectory()}>{tr("刷新/授权", "Refresh / reconnect")}</button>
++                <button type="button" disabled={folderBusy} onClick={() => void forgetDirectory()}>{tr("移除目录", "Unlink folder")}</button>
++              </>}
++            </div>
++            <p className="mt-1 break-all text-xs">{folderName}</p>
++            <p role="status" className="mt-1 text-xs">{folderNotice}</p>
++            <p className="mt-1 text-xs">{tr("仅读取所选目录的第一层，本地预览；点击后加入待发送。", "Read-only, top-level local files. Click to attach.")}</p>
++            <div className="mt-2 grid max-h-56 grid-cols-4 gap-2 overflow-auto">
++              {folderItems.map((sticker) => <button key={sticker.id} type="button" title={sticker.name}
++                aria-label={sticker.name} className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-700"
++                onClick={() => { onChoose(sticker); setOpen(false); }}>
++                <Thumbnail sticker={sticker} />
++              </button>)}
++            </div>
++          </> : <>
 +          <div className="flex items-center justify-between gap-2">
 +            <strong>{tr("本机表情包", "Local stickers")}</strong>
 +            <label className="relative cursor-pointer rounded border border-gray-400 px-2 py-1 focus-within:ring-2">
@@ -161,6 +313,7 @@ index 00000000..f2abd83b
 +              </div>
 +            ))}
 +          </div>
++          </>}
 +        </Popover.Content>
 +      </Popover.Portal>
 +    </Popover.Root>
@@ -207,14 +360,13 @@ index da37f384..8a4b76a7 100644
        </div>
 diff --git a/src/components/MessageInput/sticker-library.ts b/src/components/MessageInput/sticker-library.ts
 new file mode 100644
-index 00000000..72b71414
 --- /dev/null
 +++ b/src/components/MessageInput/sticker-library.ts
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,193 @@
 +export const MAX_STICKER_BYTES = 2 * 1024 * 1024;
 +export const MAX_BATCH = 24;
-+const MAX_STICKERS = 120;
-+const MAX_LIBRARY_BYTES = 32 * 1024 * 1024;
++export const MAX_STICKERS = 120;
++export const MAX_LIBRARY_BYTES = 32 * 1024 * 1024;
 +const MAX_DIMENSION = 2048;
 +
 +const types = {
@@ -314,12 +466,17 @@ index 00000000..72b71414
 +
 +function openLibrary(): Promise<IDBDatabase> {
 +  return new Promise((resolve, reject) => {
-+    const request = indexedDB.open("vocechat-local-stickers", 1);
-+    request.onupgradeneeded = () => {
++    const request = indexedDB.open("vocechat-local-stickers", 2);
++    request.onupgradeneeded = (event) => {
++      if (event.oldVersion < 2) request.result.createObjectStore("folders");
++      if (event.oldVersion !== 0) return;
 +      request.result.createObjectStore("stickers", { keyPath: "id", autoIncrement: true })
 +        .createIndex("scope", "scope");
 +    };
-+    request.onsuccess = () => resolve(request.result);
++    request.onsuccess = () => {
++      request.result.onversionchange = () => request.result.close();
++      resolve(request.result);
++    };
 +    request.onerror = () => reject(request.error);
 +    request.onblocked = () => reject(new Error("Sticker database is blocked"));
 +  });
@@ -327,17 +484,18 @@ index 00000000..72b71414
 +
 +async function useStore<T>(
 +  mode: IDBTransactionMode,
-+  readWrite: (os: IDBObjectStore, result: (res: T) => void) => void
++  readWrite: (os: IDBObjectStore, result: (res: T) => void) => void,
++  store = "stickers"
 +): Promise<T> {
 +  const db = await openLibrary();
 +  try {
 +    return await new Promise((resolve, reject) => {
-+      const tx = db.transaction("stickers", mode);
++      const tx = db.transaction(store, mode);
 +      let value: T;
 +      tx.onabort = () => reject(tx.error ?? new Error("Sticker transaction aborted"));
 +      tx.oncomplete = () => resolve(value);
 +      try {
-+        readWrite(tx.objectStore("stickers"), (res) => { value = res; });
++        readWrite(tx.objectStore(store), (res) => { value = res; });
 +      } catch (error) {
 +        tx.abort();
 +        reject(error);
@@ -382,6 +540,21 @@ index 00000000..72b71414
 +      result(undefined);
 +    };
 +  });
++}
++
++export function getStickerFolder<T>(scope: string) {
++  return useStore<T | undefined>("readonly", (os, result) => {
++    const request = os.get(scope);
++    request.onsuccess = () => result(request.result as T | undefined);
++  }, "folders");
++}
++
++export function setStickerFolder(scope: string, folder?: unknown) {
++  return useStore<void>("readwrite", (os, result) => {
++    if (folder) os.put(folder, scope);
++    else os.delete(scope);
++    result(undefined);
++  }, "folders");
 +}
 diff --git a/src/components/Send/index.tsx b/src/components/Send/index.tsx
 index 7b401269..d489327a 100644
@@ -476,7 +649,7 @@ new file mode 100644
 index 00000000..7cd7b188
 --- /dev/null
 +++ b/tests/local-stickers.test.mjs
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,72 @@
 +import assert from "node:assert/strict";
 +import { test } from "node:test";
 +import { readFileSync } from "node:fs";
@@ -547,4 +720,127 @@ index 00000000..7cd7b188
 +  assert.deepEqual(Array.from(runInNewContext(source.slice(start, end) +
 +    "[nextComposerLocalId(), nextComposerLocalId(), nextComposerLocalId()]", { Date: { now: () => 1000 } })),
 +    [1000, 1001, 1002]);
++});
++import "./folder-stickers.test.mjs";
+diff --git a/src/components/MessageInput/sticker-folder.ts b/src/components/MessageInput/sticker-folder.ts
+new file mode 100644
+--- /dev/null
++++ b/src/components/MessageInput/sticker-folder.ts
+@@ -0,0 +1,56 @@
++import { MAX_LIBRARY_BYTES, MAX_STICKERS, Sticker, validateSticker } from "./sticker-library";
++
++export type ReadDirectory = {
++  readonly name: string;
++  values(): AsyncIterableIterator<
++    { kind: "directory" } | { kind: "file"; getFile(): Promise<File> }
++  >;
++  queryPermission(options: { mode: "read" }): Promise<PermissionState>;
++  requestPermission(options: { mode: "read" }): Promise<PermissionState>;
++};
++
++export function directoryPicker() {
++  return (window as Window & {
++    showDirectoryPicker?: (options: { mode: "read"; id: string }) => Promise<ReadDirectory>;
++  }).showDirectoryPicker?.bind(window);
++}
++
++export async function canReadFolder(dir: ReadDirectory, explicitlyReconnect = false) {
++  const options = { mode: "read" } as const;
++  return (await (explicitlyReconnect ? dir.requestPermission(options) : dir.queryPermission(options))) === "granted";
++}
++
++const MAX_ENTRIES = 1000;
++export async function* folderFiles(dir: ReadDirectory) {
++  let scanned = 0;
++  for await (const entry of dir.values()) {
++    if (++scanned > MAX_ENTRIES) break;
++    if (entry.kind === "file") {
++      const file = await entry.getFile().catch(() => undefined);
++      if (file) yield file;
++    }
++  }
++}
++
++export function selectedFolderFiles(files: File[]) {
++  // Same shallow traversal as the directory handle; never walk child folders.
++  return files.filter((file) => file.webkitRelativePath.split("/").length === 2);
++}
++
++export async function listFolderStickers(
++  scope: string, files: Iterable<File> | AsyncIterable<File>, current: () => boolean
++) {
++  const items: Sticker[] = [];
++  let count = 0;
++  let bytes = 0;
++  for await (const file of files) {
++    if (!current() || ++count > MAX_ENTRIES || items.length >= MAX_STICKERS) break;
++    if (!/\.(gif|png|jpe?g|webp)$/i.test(file.name) || bytes + file.size > MAX_LIBRARY_BYTES) continue;
++    const sticker = await validateSticker(file).catch(() => null);
++    if (sticker && current()) {
++      bytes += sticker.blob.size;
++      items.push({ ...sticker, scope, id: items.length + 1 });
++    }
++  }
++  return items;
++}
+diff --git a/tests/folder-stickers.test.mjs b/tests/folder-stickers.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/tests/folder-stickers.test.mjs
+@@ -0,0 +1,56 @@
++import assert from "node:assert/strict";
++import { readFile } from "node:fs/promises";
++import { stripTypeScriptTypes } from "node:module";
++import test from "node:test";
++
++const dataModule = (str) => "data:text/javascript;base64," + Buffer.from(str).toString("base64");
++const src = new URL("../src/components/MessageInput/", import.meta.url);
++const libUrl = dataModule(stripTypeScriptTypes(await readFile(new URL("sticker-library.ts", src), "utf8")));
++const folderSrc = (await readFile(new URL("sticker-folder.ts", src), "utf8"))
++  .replace("MAX_STICKERS, Sticker, validateSticker", "MAX_STICKERS, type Sticker, validateSticker")
++  .replace("./sticker-library", libUrl);
++const { canReadFolder, directoryPicker, selectedFolderFiles, folderFiles, listFolderStickers } =
++  await import(dataModule(stripTypeScriptTypes(folderSrc)));
++
++test("directory picker absence supports the same shallow HTTP fallback", () => {
++  globalThis.window = {};
++  try {
++    assert.equal(directoryPicker(), undefined);
++    const direct = { webkitRelativePath: "pack/a.gif" };
++    assert.deepEqual(selectedFolderFiles([direct, { webkitRelativePath: "pack/nested/b.gif" }]), [direct]);
++  } finally { delete globalThis.window; }
++});
++
++test("folder handle only reads direct files, skips disappearing files, and preserves GIF bytes", async () => {
++  const bytes = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
++  const gif = new File([bytes], "original.GIF");
++  globalThis.Image = class { naturalWidth = 1; naturalHeight = 1; decode() { return Promise.resolve(); } };
++  const dir = { async *values() {
++    yield { kind: "directory" };
++    yield { kind: "file", getFile: async () => { throw Error("gone"); } };
++    yield { kind: "file", getFile: async () => gif };
++  } };
++  try {
++    const items = await listFolderStickers("server:uid", folderFiles(dir), () => true);
++    assert.equal(items.length, 1);
++    assert.equal(items[0].blob.type, "image/gif");
++    assert.equal(items[0].scope, "server:uid");
++    assert.deepEqual(Buffer.from(await items[0].blob.arrayBuffer()), bytes);
++    assert.deepEqual(await listFolderStickers("server:uid", [gif], () => false), []);
++  } finally { delete globalThis.Image; }
++});
++
++test("restored handle queries read without a prompt, explicit reconnect asks for read only", async () => {
++  let state = "granted";
++  const seen = [];
++  const dir = {
++    queryPermission: async (options) => { seen.push(["query", options]); return state; },
++    requestPermission: async (options) => { seen.push(["request", options]); return state; },
++  };
++  assert.equal(await canReadFolder(dir), true);
++  state = "prompt";
++  assert.equal(await canReadFolder(dir), false);
++  state = "granted";
++  assert.equal(await canReadFolder(dir, true), true);
++  assert.deepEqual(seen, [["query", {mode: "read"}], ["query", {mode: "read"}], ["request", {mode: "read"}]]);
 +});
