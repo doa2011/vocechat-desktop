@@ -1,6 +1,6 @@
 {
   "name": "VoceChat",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "main": "dist-electron/main/index.js",
   "description": "OneDrive",
   "author": "Tristan <yanggc888@163.com>",
@@ -87,8 +87,7 @@
     "win": {
       "executableName": "VoceChat",
       "target": [
-        "nsis",
-        "portable"
+        "nsis"
       ],
       "certificateFile": null,
       "certificatePassword": null
