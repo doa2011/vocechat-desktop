@@ -10,6 +10,7 @@ import {
   BrowserWindow,
   desktopCapturer,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -25,6 +26,7 @@ import logger from "./logger";
 import { notificationPreferences } from "./notification-preferences";
 import { makeQuickReply } from "./quick-reply";
 import { quitStatus } from "./quit-status";
+import { shortcutPreferences, makeShortcutSettings } from "./shortcut-settings";
 import manifest from "../../package.json";
 
 // import { update } from "./update";
@@ -247,6 +249,23 @@ const removeNewMsgTrayTip = () => {
     app.dock.setBadge("");
   }
 };
+let windowShortcut: ReturnType<typeof shortcutPreferences> | undefined;
+function toggleMainWindow() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isVisible() && !win.isMinimized()) {
+    if (process.platform === "win32") {
+      win.hide();
+      return;
+    }
+    if (win.isFocused()) return;
+  }
+  if (win.isMinimized()) {
+    win.restore();
+  }
+  win.show();
+  win.focus();
+}
+
 app.whenReady().then(() => {
   console.log("event:app-ready");
 
@@ -265,6 +284,11 @@ app.whenReady().then(() => {
     quickReply = makeQuickReply(() => win, process.env.PUBLIC, join(__dirname, "../reply-preload/quick-reply.js"));
   }
   const contextMenuItems: Electron.MenuItemConstructorOptions[] = [];
+  if (process.platform === "win32") {
+    windowShortcut = shortcutPreferences(join(app.getPath("userData"), "window-shortcut.json"), globalShortcut, toggleMainWindow);
+    const settings = makeShortcutSettings(windowShortcut, process.env.PUBLIC, join(__dirname, "../shortcut-preload/shortcut-settings.js"));
+    contextMenuItems.push({ label: "快捷键设置…", click: () => settings.open() });
+  }
   if (toastPreferences) {
     const preferences = toastPreferences;
     contextMenuItems.push({
@@ -318,21 +342,7 @@ app.whenReady().then(() => {
     }
   );
   const contextMenu = Menu.buildFromTemplate(contextMenuItems);
-  tray.on("click", function () {
-    if (!win || win.isDestroyed()) return;
-    if (win.isVisible() && !win.isMinimized()) {
-      if (process.platform === "win32") {
-        win.hide();
-        return;
-      }
-      if (win.isFocused()) return;
-    }
-    if (win.isMinimized()) {
-      win.restore();
-    }
-    win.show();
-    win.focus();
-  });
+  tray.on("click", toggleMainWindow);
   tray.on("right-click", function () {
     tray.popUpContextMenu(contextMenu);
   });
@@ -363,6 +373,7 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 app.on("will-quit", () => {
+  windowShortcut?.dispose();
   // save user data
   console.log("event:will-quit");
   writeUserData(Servers);

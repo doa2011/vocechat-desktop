@@ -41,6 +41,7 @@ jobs:
           pnpm exec vite build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path dist-electron/reply-preload/quick-reply.js)) { throw "Missing quick reply preload." }
+          if (!(Test-Path dist-electron/shortcut-preload/shortcut-settings.js)) { throw "Missing shortcut settings preload." }
           pnpm exec electron-builder build --win --x64 --config.win.icon=build/icon.ico --publish never
 
       - name: Verify Windows executables
@@ -60,7 +61,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OneDrive-Windows-x64-quick-reply-bubble
+          name: OneDrive-Windows-x64-bubble-and-shortcut
           path: |
             release/*.exe
             release/SHA256SUMS.txt

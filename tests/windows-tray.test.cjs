@@ -16,6 +16,11 @@ const preferencesSource = ts.transpileModule(
 ).outputText;
 const preferences = {};
 new Function("exports", "require", preferencesSource)(preferences, require);
+const shortcutCode = ts.transpileModule(readFileSync("electron/main/shortcut-settings.ts", "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS }
+}).outputText;
+const shortcutModule = {};
+new Function("exports", "require", shortcutCode)(shortcutModule, (id) => id === "electron" ? {} : require(id));
 
 function temporaryProfile(t) {
   const profile = mkdtempSync(path.join(tmpdir(), "vocechat-tray-test-"));
@@ -25,6 +30,7 @@ function temporaryProfile(t) {
 
 async function launch(profile) {
   let tray, window, finishOverlay, menu, appId, notifications = 0;
+  const shortcuts = new Map();
   class Tray extends EventEmitter {
     constructor(icon) { super(); tray = this; this.icon = icon; }
     isDestroyed() { return false; }
@@ -70,6 +76,7 @@ async function launch(profile) {
     "node:os": { release: () => "10.0.26100" },
     electron: {
       app, Tray, BrowserWindow, ipcMain,
+      globalShortcut: { register: (key, fn) => !shortcuts.has(key) && !!shortcuts.set(key, fn), unregister: key => shortcuts.delete(key) },
       Menu: { buildFromTemplate: (items) => items },
       session: { defaultSession: { setPermissionRequestHandler() {} } },
       nativeImage: { createFromDataURL: (v) => v },
@@ -80,6 +87,7 @@ async function launch(profile) {
     "./notification-preferences": preferences,
     "./quick-reply": { makeQuickReply: () => ({ target() {}, open() { return false; } }) },
     "./quit-status": { quitStatus() {} },
+    "./shortcut-settings": { ...shortcutModule, makeShortcutSettings: () => ({ open() {} }) },
     "../../package.json": require("../package.json")
   };
   const req = (id) => Object.hasOwn(mocks, id) ? mocks[id] : require(id);
@@ -88,7 +96,7 @@ async function launch(profile) {
   );
   await Promise.resolve();
   return {
-    tray, window, appId,
+    tray, window, appId, shortcuts,
     menuLabels: () => { tray.emit("right-click"); return menu.map((item) => item.label); },
     notificationToggle: () => {
       tray.emit("right-click");
@@ -189,4 +197,52 @@ test("Windows left click toggles hidden and visible, including an unfocused visi
 test("Quit Status sits directly above Quit OneDrive", async (t) => {
   const h = await launch(temporaryProfile(t));
   assert.deepEqual(h.menuLabels().slice(-2), ["Quit Status", "Quit OneDrive"]);
+});
+
+test("Alt+S and tray click toggle the same window without touching reply or notification settings", async (t) => {
+  const h = await launch(temporaryProfile(t));
+  const toggle = h.shortcuts.get("Alt+S");
+  assert.equal(typeof toggle, "function");
+  assert(h.menuLabels().includes("快捷键设置…"));
+  toggle();
+  assert.equal(h.window.isVisible(), true);
+  h.tray.emit("click");
+  assert.equal(h.window.isVisible(), false);
+  h.window.minimized = true;
+  toggle();
+  assert.equal(h.window.isMinimized(), false);
+  assert.equal(h.window.isFocused(), true);
+  toggle();
+  assert.equal(h.window.isVisible(), false);
+});
+
+test("shortcut preferences persist, reject conflicts without losing the previous key, and disable on restart", (t) => {
+  const profile = temporaryProfile(t);
+  const pathToPrefs = path.join(profile, "shortcut.json");
+  const registered = new Map([["Ctrl+K", () => {}]]);
+  const registry = { register: (key, cb) => !registered.has(key) && !!registered.set(key, cb), unregister: key => registered.delete(key) };
+  const prefs = shortcutModule.shortcutPreferences(pathToPrefs, registry, () => {});
+  assert.equal(prefs.details().active, "Alt+S");
+  assert.equal(prefs.set("Ctrl+K").status, "conflict");
+  assert(registered.has("Alt+S"));
+  assert.equal(prefs.set("Shift+L").status, "invalid");
+  assert.equal(prefs.set("shift + control + s").status, "ok");
+  assert(!registered.has("Alt+S"));
+  assert.equal(JSON.parse(readFileSync(pathToPrefs)).accelerator, "Ctrl+Shift+S");
+  prefs.dispose();
+  assert(!registered.has("Ctrl+Shift+S"));
+  const reopened = shortcutModule.shortcutPreferences(pathToPrefs, registry, () => {});
+  assert.equal(reopened.details().active, "Ctrl+Shift+S");
+  assert.equal(reopened.set("").status, "ok");
+  reopened.dispose();
+  assert.equal(shortcutModule.shortcutPreferences(pathToPrefs, registry, () => {}).details().active, "");
+});
+
+test("a save failure releases only the new registration", (t) => {
+  const profile = temporaryProfile(t);
+  const registered = new Set();
+  const registry = { register: key => { registered.add(key); return true; }, unregister: key => registered.delete(key) };
+  const prefs = shortcutModule.shortcutPreferences(path.join(profile, "missing", "shortcut.json"), registry, () => {});
+  assert.equal(prefs.set("Ctrl+Y").status, "write-failed");
+  assert.deepEqual([...registered], ["Alt+S"]);
 });
