@@ -64,11 +64,11 @@ test("startup shows the local home while self-hosted servers stay listed", () =>
   assert.equal(state.active, "");
 });
 
-test("home renders an original chat welcome with no credentials, fake data, or navigation", () => {
+test("home renders only the 云笺 icon and welcome heading", () => {
   const View = load("src/components/offline-home.tsx", { "@/assets/icon.png": "/icon.png" }).default;
   const html = renderToStaticMarkup(React.createElement(View));
-  assert.match(html, /连接自己的聊天服务器，收发消息。/);
+  assert.equal(html.replace(/<[^>]+>/g, "").trim(), "欢迎使用云笺");
   assert.match(html, /欢迎使用云笺/);
   assert.match(html, /src="\/icon\.png"/);
-  assert.doesNotMatch(html, /<(form|input|button|iframe|webview|a)\b|https?:\/\/|演示数据|设备\s*ID|远程桌面|RustDesk|OneDrive/i);
+  assert.doesNotMatch(html, /<(p|form|input|button|iframe|webview|a)\b|https?:\/\/|演示数据|设备\s*ID|远程桌面|RustDesk|OneDrive/i);
 });

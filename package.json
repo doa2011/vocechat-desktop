@@ -1,6 +1,6 @@
 {
   "name": "VoceChat",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "main": "dist-electron/main/index.js",
   "description": "云笺",
   "author": "Tristan <yanggc888@163.com>",
