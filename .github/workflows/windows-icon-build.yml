@@ -33,7 +33,7 @@ jobs:
       - name: Verify local home, server selection, and tray badge
         run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs tests/quick-reply.test.cjs tests/quit-status.test.cjs
 
-      - name: Build Windows installer and portable client
+      - name: Build Windows x64 installer
         shell: pwsh
         run: |
           pnpm exec tsc
@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           $files = @(Get-ChildItem -Path release -File -Filter '*.exe')
-          if ($files.Count -ne 2) { throw "Expected the installer and portable client." }
+          if ($files.Count -ne 1 -or $files[0].Name -notlike "*Setup*") { throw "Expected exactly one NSIS installer." }
           $installed = Get-Item release/win-unpacked/VoceChat.exe
           if ($installed.Length -lt 1024) { throw "Missing built Windows executable." }
           if ($installed.VersionInfo.ProductName -ne 'OneDrive') { throw "Unexpected Windows product name." }
@@ -61,7 +61,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OneDrive-Windows-x64-bubble-and-shortcut
+          name: Windows-x64-neutral-welcome-installer
           path: |
             release/*.exe
             release/SHA256SUMS.txt
