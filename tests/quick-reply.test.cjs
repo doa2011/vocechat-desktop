@@ -49,3 +49,72 @@ test("a transport failure cannot trigger a second send, but a confirmed rejectio
   assert.equal((await send(two)).status, "rejected");
   assert.equal(calls, 3);
 });
+
+test("bubble stays near the notification in the clicked monitor's work area", () => {
+  const work = { x: -1600, y: -40, width: 1600, height: 860 };
+  const asPlain = (v) => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(asPlain(desktop.quickReplyBounds(work, { x: -100, y: 610 })),
+    { x: -372, y: 578, width: 360, height: 156 });
+  assert.deepEqual(asPlain(desktop.quickReplyBounds(work, { x: -20, y: 815 })),
+    { x: -372, y: 652, width: 360, height: 156 });
+  assert.deepEqual(asPlain(desktop.quickReplyBounds(work, { x: -900, y: 100 })),
+    { x: -372, y: 652, width: 360, height: 156 });
+  const tiny = { x: 70, y: 35, width: 250, height: 120 };
+  const bounds = desktop.quickReplyBounds(tiny, { x: 319, y: 150 });
+  assert(bounds.x >= tiny.x && bounds.y >= tiny.y);
+  assert(bounds.x + bounds.width <= tiny.x + tiny.width);
+  assert(bounds.y + bounds.height <= tiny.y + tiny.height);
+});
+
+test("Enter sends the text, both newline chords and IME confirmation never send", async () => {
+  class Element {
+    handlers = {};
+    value = "";
+    disabled = true;
+    maxLength = 4000;
+    selectionStart = 0;
+    selectionEnd = 0;
+    addEventListener(name, fn) { this.handlers[name] = fn; }
+    focus() {}
+    setRangeText(text, start, end) {
+      this.value = this.value.slice(0, start) + text + this.value.slice(end);
+      this.selectionStart = this.selectionEnd = start + text.length;
+    }
+  }
+  const ids = Object.fromEntries(["#text", "#send", "#status", "#cancel", "#recipient", "#preview", "form"].map(id => [id, new Element()]));
+  const field = ids["#text"];
+  let submissions = 0, closes = 0;
+  const sent = [];
+  ids.form.requestSubmit = () => { submissions++; return ids.form.handlers.submit({ preventDefault() {} }); };
+  runInNewContext(readFileSync("public/quick-reply-ui.js", "utf8"), {
+    window: { voceQuickReply: {
+      details: async () => ({ title: "原通知", preview: "通知正文" }),
+      send: async text => { sent.push(text); return { status: "sent" }; },
+      close: () => { closes++; }
+    } },
+    document: { querySelector: id => ids[id], addEventListener() {} }
+  });
+  await Promise.resolve();
+  field.value = "甲乙"; field.selectionStart = field.selectionEnd = 1;
+  field.handlers.input();
+  function key(args = {}) {
+    const event = { key: "Enter", prevented: false, preventDefault() { this.prevented = true; }, ...args };
+    field.handlers.keydown(event);
+    return event.prevented;
+  }
+  assert.equal(key({ shiftKey: true }), false, "native textarea inserts the newline");
+  assert.equal(key({ ctrlKey: true }), true);
+  assert.equal(field.value, "甲\n乙");
+  field.handlers.compositionstart();
+  assert.equal(key(), false);
+  field.handlers.compositionend();
+  assert.equal(key({ isComposing: true }), false);
+  assert.equal(key({ keyCode: 229 }), false);
+  assert.equal(submissions, 0);
+  assert.equal(key(), true);
+  assert.equal(key({ repeat: true }), true);
+  await Promise.resolve();
+  assert.equal(submissions, 1);
+  assert.deepEqual(sent, ["甲\n乙"]);
+  assert.equal(closes, 1);
+});

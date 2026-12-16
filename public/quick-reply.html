@@ -1,25 +1,43 @@
 <!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline';">
 <title>快捷回复</title>
 <style>
-:root{color-scheme:light dark;font:15px "Segoe UI","Microsoft YaHei",sans-serif}
-body{margin:20px}h1{font-size:18px;margin:0 0 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-p{margin:0 0 10px;color:GrayText;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-textarea{box-sizing:border-box;width:100%;height:100px;resize:none;border:1px solid GrayText;border-radius:6px;padding:8px;font:inherit}
-footer{display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:10px}
-button{font:inherit;padding:5px 16px}#status{flex:1;color:GrayText;font-size:13px}
+:root{color-scheme:light dark;font:13px "Segoe UI","Microsoft YaHei",sans-serif;--bg:#fafafa;--fg:#202020;--muted:#595959;--line:#c9c9c9;--input:#fff;--accent:#005fb8}
+@media(prefers-color-scheme:dark){:root{--bg:#242424;--fg:#f5f5f5;--muted:#c4c4c4;--line:#5b5b5b;--input:#303030;--accent:#78baff}}
+*{box-sizing:border-box}body{margin:0;padding:5px;background:transparent;color:var(--fg)}
+section{border:1px solid var(--line);border-radius:12px;padding:10px 11px;background:var(--bg);box-shadow:0 2px 5px #0003}
+header{display:flex;align-items:center;gap:8px}
+h1{flex:1;font-size:13px;font-weight:600;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#preview{color:var(--muted);margin:1px 0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#preview:empty{display:none}
+.composer{display:flex;align-items:center;gap:5px;padding:2px 4px 2px 8px;border:1px solid var(--line);border-radius:8px;background:var(--input)}
+.composer:focus-within{border-color:var(--accent)}
+textarea{flex:1;min-width:0;height:40px;padding:4px 0;border:0;outline:0;resize:none;background:transparent;color:inherit;font:inherit;line-height:16px}
+textarea::placeholder{color:var(--muted)}
+button{width:27px;height:24px;flex:none;border:0;border-radius:5px;background:transparent;color:var(--fg);font-family:inherit;font-size:16px;line-height:1;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent)}
+button:not(:disabled):hover{background:color-mix(in srgb,var(--fg) 10%,transparent)}
+button:disabled{opacity:.32;cursor:default}
+#send{color:var(--accent);font-size:17px}
+#status{margin:3px 1px 0;color:var(--muted);font-size:12px;line-height:15px;min-height:15px}
+#status:empty{display:none}
 </style>
-<h1 id="recipient">快捷回复</h1>
+</head>
+<body>
+<section aria-label="快捷回复">
+<header><h1 id="recipient">快捷回复</h1><button type="button" id="cancel" title="关闭 (Esc)" aria-label="关闭">×</button></header>
 <p id="preview"></p>
 <form>
-<textarea id="text" aria-label="回复内容" placeholder="输入回复…" maxlength="4000" disabled></textarea>
-<footer>
-<span id="status" role="status"></span>
-<button type="button" id="cancel">关闭</button>
-<button type="submit" id="send" disabled>发送</button>
-</footer>
+<div class="composer">
+<textarea id="text" aria-label="回复内容" title="Enter 发送；Shift+Enter 或 Ctrl+Enter 换行" placeholder="输入回复…" maxlength="4000" disabled></textarea>
+<button type="submit" id="send" title="发送 (Enter)" aria-label="发送" disabled>➤</button>
+</div>
+<div id="status" role="status"></div>
 </form>
+</section>
 <script src="./quick-reply-ui.js"></script>
+</body>
 </html>

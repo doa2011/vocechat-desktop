@@ -1,9 +1,27 @@
-import { BrowserWindow, ipcMain, webContents } from "electron";
+import { BrowserWindow, ipcMain, screen, webContents } from "electron";
 import { join } from "node:path";
 
 type Target = { guestId: number; ticket: string; page: string; title: string; preview: string };
 type Reply = { status: "sent" | "rejected" | "unavailable" | "uncertain" };
 const allowedStatus = new Set(["sent", "rejected", "unavailable", "uncertain"]);
+
+type Point = { x: number; y: number };
+type Rect = Point & { width: number; height: number };
+export function quickReplyBounds(workArea: Rect, click: Point): Rect {
+  const gap = 12;
+  const width = Math.min(360, Math.max(1, workArea.width - 2 * gap));
+  const height = Math.min(156, Math.max(1, workArea.height - 2 * gap));
+  const right = workArea.x + workArea.width;
+  const bottom = workArea.y + workArea.height;
+  const x = Math.max(workArea.x, right - width - gap);
+  const lowerEdge = Math.max(workArea.y, bottom - height - gap);
+  const inNotificationCorner = click.x >= right - width - gap * 2 && click.x <= right &&
+    click.y >= workArea.y + workArea.height * 0.55 && click.y <= bottom;
+  // Windows does not expose native toast bounds to this Electron version.
+  // Use the bottom-right work area of the display where the toast was clicked.
+  const y = inNotificationCorner ? Math.max(workArea.y, Math.min(lowerEdge, click.y - 32)) : lowerEdge;
+  return { x, y, width, height };
+}
 
 export async function sendQuickReply(target: Target, text: string, run: (source: string) => Promise<unknown>): Promise<Reply> {
   const plain = typeof text === "string" ? text.trim() : "";
@@ -78,9 +96,13 @@ export function makeQuickReply(getHost: () => BrowserWindow | undefined, assets:
         }
       }
       if (windows.size >= 5 || pageKey(matchGuest(target.guestId)?.getURL() || "") !== target.page) return false;
+      const click = screen.getCursorScreenPoint();
+      const display = screen.getDisplayNearestPoint(click);
       const window = new BrowserWindow({
-        width: 460, height: 340, resizable: false, show: false, title: "快捷回复",
-        autoHideMenuBar: true, minimizable: false, maximizable: false,
+        ...quickReplyBounds(display.workArea, click),
+        frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
+        resizable: false, show: false, title: "快捷回复",
+        autoHideMenuBar: true, minimizable: false, maximizable: false, fullscreenable: false,
         webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, preload }
       });
       const id = window.webContents.id;
