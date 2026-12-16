@@ -64,11 +64,9 @@ test("startup shows the local home while self-hosted servers stay listed", () =>
   assert.equal(state.active, "");
 });
 
-test("home renders the demo label and only a local asset, with no login or external navigation", () => {
-  const View = load("src/components/offline-home.tsx", { "@/assets/icon.png": "/icon.png" }).default;
+test("local home renders only the neutral welcome, with no login or navigation", () => {
+  const View = load("src/components/offline-home.tsx").default;
   const html = renderToStaticMarkup(React.createElement(View));
-  assert.match(html, /静态演示 · 非微软官方页面/);
-  assert.match(html, /OneDrive 登录预览/);
-  assert.match(html, /src="\/icon\.png"/);
-  assert.doesNotMatch(html, /<(form|input|button|iframe|webview|a)\b|https?:\/\//i);
+  assert.equal(html.replace(/<[^>]*>/g, "").trim(), "欢迎使用");
+  assert.doesNotMatch(html, /<(form|input|button|iframe|webview|a|img)\b|https?:\/\//i);
 });
