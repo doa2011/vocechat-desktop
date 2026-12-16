@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>云笺 · YunJian</title>
+  <desc>靛蓝底上的白色消息便笺</desc>
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#4f46e5"/>
+      <stop offset="1" stop-color="#312e81"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#cover)"/>
+  <path fill="#1e1b4b" opacity=".26" d="M76 65h66l42 42v70a18 18 0 0 1-18 18h-37l-27 21v-21H76a18 18 0 0 1-18-18V83a18 18 0 0 1 18-18Z"/>
+  <path fill="#fff" d="M72 55h66l42 42v72a17 17 0 0 1-17 17h-38l-27 21v-21H72a17 17 0 0 1-17-17V72a17 17 0 0 1 17-17Z"/>
+  <path fill="#a5f3fc" d="M138 55l42 42h-30a12 12 0 0 1-12-12V55Z"/>
+  <path fill="none" stroke="#4f46e5" stroke-width="11" stroke-linecap="round" d="M82 112h35M82 140h64"/>
+</svg>

@@ -2,7 +2,7 @@ name: Windows test build
 
 on:
   push:
-    branches: [feature/windows-onedrive-icon]
+    branches: [feature/windows-yunjian]
   workflow_dispatch:
 
 permissions:
@@ -33,7 +33,7 @@ jobs:
       - name: Verify local home, server selection, and tray badge
         run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs tests/quick-reply.test.cjs tests/quit-status.test.cjs
 
-      - name: Build Windows installer and portable client
+      - name: Build Windows installer
         shell: pwsh
         run: |
           pnpm exec tsc
@@ -42,18 +42,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path dist-electron/reply-preload/quick-reply.js)) { throw "Missing quick reply preload." }
           if (!(Test-Path dist-electron/shortcut-preload/shortcut-settings.js)) { throw "Missing shortcut settings preload." }
-          pnpm exec electron-builder build --win --x64 --config.win.icon=build/icon.ico --publish never
+          pnpm exec electron-builder build --win nsis --x64 --config.win.icon=build/icon.ico --publish never
 
       - name: Verify Windows executables
         shell: pwsh
         run: |
           $files = @(Get-ChildItem -Path release -File -Filter '*.exe')
-          if ($files.Count -ne 2) { throw "Expected the installer and portable client." }
-          $installed = Get-Item release/win-unpacked/VoceChat.exe
+          if ($files.Count -ne 1) { throw "Expected only the Windows installer." }
+          $installed = Get-Item release/win-unpacked/YunJian.exe
           if ($installed.Length -lt 1024) { throw "Missing built Windows executable." }
-          if ($installed.VersionInfo.ProductName -ne 'OneDrive') { throw "Unexpected Windows product name." }
-          if ($installed.VersionInfo.FileDescription -ne 'OneDrive') { throw "Unexpected Windows File Description." }
-          if (@($files | Where-Object Name -NotLike 'OneDrive*').Count -ne 0) { throw "Unexpected Windows download name." }
+          if ($installed.VersionInfo.ProductName -ne '云笺') { throw "Unexpected Windows product name." }
+          if ($installed.VersionInfo.FileDescription -ne '云笺') { throw "Unexpected Windows File Description." }
+          if (@($files | Where-Object Name -NotLike 'YunJian-Setup-*').Count -ne 0) { throw "Unexpected Windows download name." }
           $paths = @($files | ForEach-Object FullName)
           Get-FileHash -Algorithm SHA256 -Path $paths |
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
@@ -61,11 +61,9 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OneDrive-Windows-x64-bubble-and-shortcut
+          name: YunJian-Windows-x64
           path: |
-            release/*.exe
+            release/YunJian-Setup-*.exe
             release/SHA256SUMS.txt
-            compat/README-quick-reply.md
-            compat/vocechat-web-0.9.125-quick-reply.patch
           if-no-files-found: error
           retention-days: 7

@@ -19,8 +19,9 @@ const About = () => {
   };
   return (
     <section className="flex h-screen w-screen flex-col items-center justify-center gap-2 dark:bg-neutral-800">
-      <img className="h-20 w-20" src={IconLogo} alt="OneDrive icon" />
-      <h1 className="dark:text-neutral-200">About OneDrive</h1>
+      <img className="h-20 w-20" src={IconLogo} alt="云笺" />
+      <h1 className="dark:text-neutral-200">关于云笺</h1>
+      <p className="text-xs text-gray-500">独立品牌聊天客户端，基于 VoceChat 开源项目。</p>
       <div className="flex items-center gap-2">
         <Button onClick={handleOpen.bind(null, "data")} title={filePath} size="sm">
           Data

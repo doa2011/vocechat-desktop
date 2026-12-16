@@ -1,20 +1,20 @@
-import CloudIcon from "@/assets/icon.png";
+import AppIcon from "@/assets/icon.png";
 
 const OfflineHome = () => (
   <section
     aria-labelledby="offline-home-title"
-    className="flex h-full w-full items-center justify-center overflow-auto bg-sky-50 px-6 py-10 dark:bg-slate-950"
+    className="flex h-full w-full items-center justify-center overflow-auto bg-indigo-50 px-6 py-10 dark:bg-slate-950"
   >
-    <div className="w-full max-w-sm rounded-2xl border border-sky-100 bg-white p-8 text-center shadow-xl dark:border-slate-700 dark:bg-slate-900">
-      <img src={CloudIcon} alt="" width={72} height={72} className="mx-auto mb-4" />
-      <p className="mb-2 text-sm font-semibold text-sky-800 dark:text-sky-300">
-        静态演示 · 非微软官方页面
-      </p>
-      <h1 id="offline-home-title" className="text-2xl font-semibold text-slate-900 dark:text-white">
-        OneDrive 登录预览
+    <div className="w-full max-w-lg rounded-3xl border border-indigo-100 bg-white px-8 py-10 text-center shadow-md dark:border-slate-700 dark:bg-slate-900">
+      <img src={AppIcon} alt="" width={72} height={72} className="mx-auto mb-5" />
+      <h1 id="offline-home-title" className="text-3xl font-semibold text-indigo-950 dark:text-white">
+        欢迎使用云笺
       </h1>
-      <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
-        此页仅作展示，不能登录，也不会收集账号或密码。
+      <p className="mt-3 text-base text-slate-700 dark:text-slate-300">
+        连接自己的聊天服务器，收发消息。
+      </p>
+      <p className="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">
+        请从左侧选择已配置的服务器，或使用「＋」添加。账号登录在您选择的服务器页面进行。
       </p>
     </div>
   </section>

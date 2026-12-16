@@ -14,7 +14,7 @@ import TitleBar from "./titlebar";
 import WebviewList from "./webviews";
 import ServerList from "./servers";
 import OfflineHome from "./offline-home";
-import CloudIcon from "@/assets/icon.png";
+import AppIcon from "@/assets/icon.png";
 import { hideAll } from "tippy.js";
 const Layout = () => {
   const [removeServer, setRemoveServer] = useState<undefined | string>();
@@ -96,7 +96,7 @@ const Layout = () => {
                 !active && "bg-white dark:bg-gray-500/50"
               )}
             >
-              <img className="h-6 w-6" src={CloudIcon} alt="" />
+              <img className="h-6 w-6" src={AppIcon} alt="" />
             </button>
           </ServerTip>
           {/* server list */}
