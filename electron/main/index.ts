@@ -27,7 +27,7 @@ import logger from "./logger";
 import { notificationPreferences } from "./notification-preferences";
 import { makeQuickReply } from "./quick-reply";
 import { quitStatus } from "./quit-status";
-import { shortcutPreferences, makeShortcutSettings } from "./shortcut-settings";
+import { shortcutPreferences, makeShortcutSettings, DEFAULT_NOTIFICATION_SHORTCUT } from "./shortcut-settings";
 import manifest from "../../package.json";
 
 // import { update } from "./update";
@@ -251,6 +251,7 @@ const removeNewMsgTrayTip = () => {
   }
 };
 let windowShortcut: ReturnType<typeof shortcutPreferences> | undefined;
+let notificationShortcut: ReturnType<typeof shortcutPreferences> | undefined;
 function toggleMainWindow() {
   if (!win || win.isDestroyed()) return;
   if (win.isVisible() && !win.isMinimized()) {
@@ -285,9 +286,26 @@ app.whenReady().then(() => {
     quickReply = makeQuickReply(() => win, process.env.PUBLIC, join(__dirname, "../reply-preload/quick-reply.js"));
   }
   const contextMenuItems: Electron.MenuItemConstructorOptions[] = [];
-  if (process.platform === "win32") {
-    windowShortcut = shortcutPreferences(join(app.getPath("userData"), "window-shortcut.json"), globalShortcut, toggleMainWindow);
-    const settings = makeShortcutSettings(windowShortcut, process.env.PUBLIC, join(__dirname, "../shortcut-preload/shortcut-settings.js"));
+  const preferences = toastPreferences;
+  if (preferences) {
+    const path = app.getPath("userData");
+    // Register the existing window shortcut first so a personalized key stays assigned after update.
+    windowShortcut = shortcutPreferences(join(path, "window-shortcut.json"), globalShortcut, toggleMainWindow);
+    const popupItem: Electron.MenuItemConstructorOptions = {
+      label: "显示弹窗通知",
+      type: "checkbox",
+      checked: preferences.showToasts,
+      click: (item) => setPopupNotifications(item.checked)
+    };
+    const setPopupNotifications = (value: boolean) => {
+      preferences.setShowToasts(value);
+      popupItem.checked = preferences.showToasts;
+      settings.refreshNotifications();
+    };
+    notificationShortcut = shortcutPreferences(join(path, "notification-shortcut.json"), globalShortcut,
+      () => setPopupNotifications(!preferences.showToasts), DEFAULT_NOTIFICATION_SHORTCUT);
+    const settings = makeShortcutSettings({ window: windowShortcut, notifications: notificationShortcut },
+      () => preferences.showToasts, process.env.PUBLIC, join(__dirname, "../shortcut-preload/shortcut-settings.js"));
     const mainPage = new URL(url || pathToFileURL(indexHtml).href);
     mainPage.hash = "";
     ipcMain.on("shortcut-settings:open", (event) => {
@@ -303,16 +321,7 @@ app.whenReady().then(() => {
       }
       settings.open();
     });
-    contextMenuItems.push({ label: "快捷键设置…", click: () => settings.open() });
-  }
-  if (toastPreferences) {
-    const preferences = toastPreferences;
-    contextMenuItems.push({
-      label: "显示弹窗通知",
-      type: "checkbox",
-      checked: preferences.showToasts,
-      click: (item) => preferences.setShowToasts(item.checked)
-    }, { type: "separator" });
+    contextMenuItems.push({ label: "快捷键设置…", click: () => settings.open() }, popupItem, { type: "separator" });
   }
   contextMenuItems.push(
     {
@@ -357,10 +366,10 @@ app.whenReady().then(() => {
       role: "quit"
     }
   );
-  const contextMenu = Menu.buildFromTemplate(contextMenuItems);
   tray.on("click", toggleMainWindow);
   tray.on("right-click", function () {
-    tray.popUpContextMenu(contextMenu);
+    // Recreate the menu to reflect changes from the global notification shortcut.
+    tray.popUpContextMenu(Menu.buildFromTemplate(contextMenuItems));
   });
   tray.setToolTip("OneDrive");
 
@@ -390,6 +399,7 @@ app.on("window-all-closed", () => {
 });
 app.on("will-quit", () => {
   windowShortcut?.dispose();
+  notificationShortcut?.dispose();
   // save user data
   console.log("event:will-quit");
   writeUserData(Servers);

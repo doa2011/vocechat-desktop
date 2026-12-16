@@ -36,7 +36,7 @@ const TitleBar = () => {
         <button
           type="button"
           className="app-no-drag absolute left-3.5 top-1/2 -translate-y-1/2 rounded border border-black/10 px-2.5 py-1 text-sm text-gray-800 hover:bg-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-white/20 dark:text-gray-100 dark:hover:bg-gray-800"
-          title="设置显示或隐藏主窗口的全局快捷键"
+          title="设置主窗口和弹窗通知的全局快捷键"
           onClick={() => ipcRenderer.send("shortcut-settings:open")}
           onDoubleClick={(event) => event.stopPropagation()}
         >

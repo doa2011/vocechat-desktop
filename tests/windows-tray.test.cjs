@@ -1,5 +1,5 @@
 const { EventEmitter } = require("node:events");
-const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -29,8 +29,9 @@ function temporaryProfile(t) {
   return profile;
 }
 
-async function launch(profile, occupiedShortcuts = []) {
-  let tray, window, finishOverlay, menu, appId, shortcutDetails, notifications = 0, settingsOpened = 0;
+async function launch(profile, occupiedShortcuts = [], platform = "win32") {
+  let tray, window, shortcutWindow, finishOverlay, menu, appId, notifications = 0, settingsOpened = 0;
+  const uiEvents = new EventEmitter();
   const shortcuts = new Map(occupiedShortcuts.map((key) => [key, () => {}]));
   class Tray extends EventEmitter {
     constructor(icon) { super(); tray = this; this.icon = icon; }
@@ -41,26 +42,30 @@ async function launch(profile, occupiedShortcuts = []) {
     setToolTip(tip) { this.tip = tip; }
   }
   class BrowserWindow extends EventEmitter {
-    constructor() {
+    constructor(options) {
       super();
-      window = this;
+      this.isShortcutSettings = options?.title === "快捷键设置";
+      if (this.isShortcutSettings) shortcutWindow = this;
+      else window = this;
       this.focused = false;
       this.visible = false;
       this.minimized = false;
       this.overlay = null;
-      this.webContents = {
+      this.webContents = Object.assign(new EventEmitter(), {
         setWindowOpenHandler() {},
+        isDestroyed: () => false,
         mainFrame: { url: "" },
         loadFile(file) { this.mainFrame.url = pathToFileURL(file).href; },
+        send: (channel, ...args) => { assert(this.isShortcutSettings); uiEvents.emit(channel, {}, ...args); },
         executeJavaScript: () => new Promise((resolve) => { finishOverlay = resolve; })
-      };
+      });
     }
-    loadFile() {}
+    async loadFile(file) { this.webContents.loadFile(file); this.emit("ready-to-show"); }
     isFocused() { return this.focused; }
     isDestroyed() { return false; }
     isMinimized() { return this.minimized; }
     isVisible() { return this.visible; }
-    show() { this.visible = true; this.emit("show"); }
+    show() { if (this.isShortcutSettings) settingsOpened++; this.visible = true; this.emit("show"); }
     hide() { this.visible = false; this.focused = false; }
     restore() { this.minimized = false; this.visible = true; this.emit("restore"); }
     focus() { this.focused = true; this.emit("focus"); }
@@ -73,37 +78,39 @@ async function launch(profile, occupiedShortcuts = []) {
     requestSingleInstanceLock: () => true,
     setAppUserModelId(id) { appId = id; }
   });
-  const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
+  const handlers = new Map();
+  const ipcMain = Object.assign(new EventEmitter(), { handle(key, fn) { handlers.set(key, fn); } });
+  const invokeSettings = async (channel, ...args) => handlers.get(channel)({
+    sender: shortcutWindow.webContents, senderFrame: shortcutWindow.webContents.mainFrame
+  }, ...args);
   const mocks = {
     "node:os": { release: () => "10.0.26100" },
     electron: {
       app, Tray, BrowserWindow, ipcMain,
       globalShortcut: { register: (key, fn) => !shortcuts.has(key) && !!shortcuts.set(key, fn), unregister: key => shortcuts.delete(key) },
-      Menu: { buildFromTemplate: (items) => items },
+      Menu: { buildFromTemplate: (items) => items.map((item) => ({ ...item })) },
       session: { defaultSession: { setPermissionRequestHandler() {} } },
       nativeImage: { createFromDataURL: (v) => v },
       Notification: class extends EventEmitter { show() { notifications++; } }
     },
-    "./user-data": { readUserData: () => [] },
+    "./user-data": { readUserData: () => [], writeUserData() {} },
     "./logger": {},
     "./notification-preferences": preferences,
     "./quick-reply": { makeQuickReply: () => ({ target() {}, open() { return false; } }) },
     "./quit-status": { quitStatus() {} },
-    "./shortcut-settings": { ...shortcutModule, makeShortcutSettings: (prefs) => {
-      shortcutDetails = prefs.details;
-      return { open() { settingsOpened++; } };
-    } },
+    "./shortcut-settings": {},
     "../../package.json": require("../package.json")
   };
   const req = (id) => Object.hasOwn(mocks, id) ? mocks[id] : require(id);
+  new Function("exports", "require", shortcutCode)(mocks["./shortcut-settings"], req);
   new Function("exports", "require", "process", "__dirname", "console", source)(
-    {}, req, { platform: "win32", env: {} }, path.resolve("dist-electron/main"), { log() {}, error() {} }
+    {}, req, { platform, env: {} }, path.resolve("dist-electron/main"), { log() {}, error() {} }
   );
   await Promise.resolve();
   return {
-    tray, window, appId, shortcuts, ipcMain,
+    tray, window, appId, shortcuts, ipcMain, uiEvents, invokeSettings, handlers,
     settingsOpened: () => settingsOpened,
-    shortcutDetails: () => shortcutDetails(),
+    quit: () => app.emit("will-quit"),
     openSettingsFromTray: () => {
       tray.emit("right-click");
       menu.find((item) => item.label === "快捷键设置…").click();
@@ -275,7 +282,6 @@ function titlebarFor(platform, ipcRenderer) {
 
 test("the visible Windows title-bar button and tray open the same local shortcut settings", async (t) => {
   const h = await launch(temporaryProfile(t), ["Alt+S"]);
-  assert.deepEqual(h.shortcutDetails(), { accelerator: "Alt+S", active: "", defaultAccelerator: "Alt+S" });
   const main = h.window.webContents;
   const original = main.mainFrame.url;
   main.mainFrame.url += "#/";
@@ -291,6 +297,9 @@ test("the visible Windows title-bar button and tray open the same local shortcut
   assert.match(button.props.className, /app-no-drag/);
   button.props.onClick();
   assert.equal(h.settingsOpened(), 1);
+  const details = await h.invokeSettings("shortcut-settings:details");
+  assert.deepEqual(details.window, { accelerator: "Alt+S", active: "", defaultAccelerator: "Alt+S" });
+  assert.deepEqual(details.notifications, { accelerator: "Alt+X", active: "Alt+X", defaultAccelerator: "Alt+X" });
   h.openSettingsFromTray();
   assert.equal(h.settingsOpened(), 2);
 
@@ -301,4 +310,173 @@ test("the visible Windows title-bar button and tray open the same local shortcut
   main.mainFrame.url = "https://example.invalid/index.html";
   button.props.onClick();
   assert.equal(h.settingsOpened(), 2);
+});
+
+test("Alt+X toggles only persisted desktop popups and leaves the unread badge and window intact", async (t) => {
+  const profile = temporaryProfile(t);
+  let h = await launch(profile);
+  const altX = h.shortcuts.get("Alt+X");
+  assert.equal(typeof altX, "function");
+  h.tray.emit("click");
+  h.window.hide();
+  altX();
+  assert.equal(h.notifications(), 0, "switching off does not create a toast");
+  assert.equal(h.window.isVisible(), false);
+  assert.equal(h.notificationToggle().checked, false);
+  assert.equal(JSON.parse(readFileSync(path.join(profile, "notifications.json"))).showToasts, false);
+  h.receive();
+  assert.equal(h.notifications(), 0);
+  assert.equal(path.basename(h.tray.icon), "tray-windows-unread.ico");
+  assert.match(h.tray.tip, /1 new message$/);
+  h.finishOverlay("muted taskbar overlay");
+  await new Promise(setImmediate);
+  assert.equal(h.window.overlay, "muted taskbar overlay");
+  h.quit();
+  assert.equal(h.shortcuts.get("Alt+X"), undefined);
+  assert.equal(h.shortcuts.get("Alt+S"), undefined);
+
+  h = await launch(profile);
+  assert.equal(h.notificationToggle().checked, false);
+  h.shortcuts.get("Alt+X")();
+  assert.equal(h.notifications(), 0, "switching on does not create a toast");
+  assert.equal(h.notificationToggle().checked, true);
+  h.receive();
+  assert.equal(h.notifications(), 1);
+  let menuItem = h.notificationToggle();
+  menuItem.checked = false;
+  menuItem.click(menuItem);
+  assert.equal(h.notificationToggle().checked, false);
+  h.shortcuts.get("Alt+X")();
+  assert.equal(h.notificationToggle().checked, true);
+  assert.equal((await launch(profile)).notificationToggle().checked, true);
+});
+
+test("Older window/popup settings are retained, including a personalized Alt+X assignment", async (t) => {
+  const profile = temporaryProfile(t);
+  writeFileSync(path.join(profile, "window-shortcut.json"), '{"accelerator":"Alt+X"}');
+  writeFileSync(path.join(profile, "notifications.json"), '{"showToasts":false}');
+  let h = await launch(profile);
+  h.openSettingsFromTray();
+  let details = await h.invokeSettings("shortcut-settings:details");
+  assert.equal(details.window.active, "Alt+X");
+  assert.deepEqual(details.notifications, { accelerator: "Alt+X", active: "", defaultAccelerator: "Alt+X" });
+  assert.equal(details.showToasts, false);
+  assert.equal((await h.invokeSettings("shortcut-settings:save", "notifications", "Alt+X")).status, "conflict");
+  assert.equal((await h.invokeSettings("shortcut-settings:save", "notifications", "Alt+Q")).status, "ok");
+  h.shortcuts.get("Alt+X")();
+  assert.equal(h.window.isVisible(), true);
+  assert.equal(h.notificationToggle().checked, false);
+  h.shortcuts.get("Alt+Q")();
+  assert.equal(h.window.isVisible(), true);
+  assert.equal(h.notificationToggle().checked, true);
+  assert.equal((await h.invokeSettings("shortcut-settings:save", "notifications", "")).status, "ok");
+  assert.equal(h.shortcuts.has("Alt+Q"), false);
+  h.quit();
+  h = await launch(profile);
+  h.openSettingsFromTray();
+  details = await h.invokeSettings("shortcut-settings:details");
+  assert.deepEqual(details.notifications, { accelerator: "", active: "", defaultAccelerator: "Alt+X" });
+  assert.equal(details.window.active, "Alt+X");
+  assert.equal(details.showToasts, true);
+});
+
+test("Linux does not register Windows shortcuts", async (t) => {
+  const h = await launch(temporaryProfile(t), [], "linux");
+  assert.equal(h.shortcuts.size, 0);
+  assert.equal(h.notificationToggle(), undefined);
+  assert(!h.menuLabels().includes("快捷键设置…"));
+});
+
+function loadShortcutDialog(h) {
+  const exports = {};
+  const preloadCode = ts.transpileModule(readFileSync("electron/preload/shortcut-settings.ts", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const window = {};
+  new Function("exports", "require", preloadCode)(exports, () => ({
+    contextBridge: { exposeInMainWorld: (key, value) => { window[key] = value; } },
+    ipcRenderer: { invoke: h.invokeSettings, on: h.uiEvents.on.bind(h.uiEvents) }
+  }));
+  const make = () => Object.assign(new EventEmitter(), {
+    disabled: true, textContent: "", value: "", focus() {},
+    addEventListener(name, fn) { this.on(name, fn); }
+  });
+  const html = readFileSync("public/shortcut-settings.html", "utf8");
+  const forms = Array.from(html.matchAll(/<form data-shortcut="([^"]+)">([\s\S]*?)<\/form>/g), ([, action, body]) => {
+    assert.match(body, /<input /);
+    assert.match(body, /data-disable/);
+    assert.match(body, /data-reset/);
+    assert.match(body, /class="shortcut-status" role="status"/);
+    const parts = { input: make(), ".shortcut-status": make(), "[data-disable]": make(), "[data-reset]": make() };
+    return Object.assign(make(), {
+      dataset: { shortcut: action }, parts,
+      querySelector: (key) => parts[key],
+      querySelectorAll: (key) => { assert.equal(key, "button"); return [parts["[data-disable]"], parts["[data-reset]"], make()]; }
+    });
+  });
+  assert.match(html, /id="notification-state" role="status"/);
+  const notificationState = make();
+  const document = {
+    querySelector: (key) => { assert.equal(key, "#notification-state"); return notificationState; },
+    querySelectorAll: (key) => { assert.equal(key, "form[data-shortcut]"); return forms; }
+  };
+  new Function("window", "document", readFileSync("public/shortcut-settings-ui.js", "utf8"))(window, document);
+  return { forms, notificationState, api: window.voceShortcutSettings };
+}
+
+test("visible settings wire Alt+X through the real dialog and preload, update state, and reject conflict", async (t) => {
+  const h = await launch(temporaryProfile(t), ["Alt+X"]);
+  const main = h.window.webContents;
+  const button = titlebarFor("win32", { send: (channel) => h.ipcMain.emit(channel, {
+    sender: main, senderFrame: main.mainFrame
+  }) }).props.children.find((node) => node?.type === "button" && node.props.children === "快捷键设置");
+  button.props.onClick();
+  const { forms, notificationState, api } = loadShortcutDialog(h);
+  const tick = () => new Promise(setImmediate);
+  await tick();
+  assert.deepEqual(forms.map((form) => form.dataset.shortcut), ["window", "notifications"]);
+  const [mainForm, popupForm] = forms;
+  assert.equal(mainForm.parts.input.value, "Alt+S");
+  assert.equal(popupForm.parts.input.value, "Alt+X");
+  assert.match(popupForm.parts[".shortcut-status"].textContent, /未能注册/);
+  assert.equal(notificationState.textContent, "弹窗通知：已开启");
+  assert.equal(await api.save("__proto__", "Alt+T"), null);
+  assert.equal(await h.handlers.get("shortcut-settings:save")({ sender: main, senderFrame: main.mainFrame }, "notifications", "Alt+T"), null);
+  assert.equal(h.shortcuts.has("Alt+T"), false);
+  assert.equal(popupForm.parts.input.disabled, false);
+  const submit = () => popupForm.emit("submit", { preventDefault() {} });
+  popupForm.parts.input.value = "Alt+S";
+  submit();
+  await tick();
+  assert.match(popupForm.parts[".shortcut-status"].textContent, /被占用/);
+  assert.equal(mainForm.parts.input.value, "Alt+S");
+  popupForm.parts.input.value = "ctrl+shift+x";
+  submit();
+  await tick();
+  assert.equal(popupForm.parts.input.value, "Ctrl+Shift+X");
+  assert.match(popupForm.parts[".shortcut-status"].textContent, /当前生效/);
+  assert.equal(h.shortcuts.get("Alt+X") instanceof Function, true); // external registration retained
+  h.shortcuts.get("Ctrl+Shift+X")();
+  assert.equal(notificationState.textContent, "弹窗通知：已关闭");
+  assert.equal(h.notificationToggle().checked, false);
+  const checkbox = h.notificationToggle();
+  checkbox.checked = true;
+  checkbox.click(checkbox);
+  assert.equal(notificationState.textContent, "弹窗通知：已开启");
+  popupForm.parts["[data-reset]"].emit("click");
+  await tick();
+  assert.match(popupForm.parts[".shortcut-status"].textContent, /被占用/);
+  assert.equal(h.shortcuts.has("Ctrl+Shift+X"), true);
+  h.shortcuts.delete("Alt+X"); // Other app released the default.
+  popupForm.parts["[data-reset]"].emit("click");
+  await tick();
+  assert.equal(popupForm.parts.input.value, "Alt+X");
+  assert.equal(h.shortcuts.has("Ctrl+Shift+X"), false);
+  assert.equal(typeof h.shortcuts.get("Alt+X"), "function");
+  popupForm.parts["[data-disable]"].emit("click");
+  await tick();
+  assert.equal(h.shortcuts.has("Alt+X"), false);
+  assert.equal(h.shortcuts.has("Alt+S"), true);
+  assert.match(popupForm.parts[".shortcut-status"].textContent, /已禁用/);
+  assert.equal(notificationState.textContent, "弹窗通知：已开启");
 });

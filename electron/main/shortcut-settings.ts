@@ -4,6 +4,7 @@ import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const DEFAULT_SHORTCUT = "Alt+S";
+export const DEFAULT_NOTIFICATION_SHORTCUT = "Alt+X";
 type Registry = { register(key: string, action: () => void): boolean; unregister(key: string): void };
 type Status = "ok" | "invalid" | "conflict" | "write-failed";
 const order = ["Ctrl", "Alt", "Shift", "Super"];
@@ -25,18 +26,18 @@ export function normalizeShortcut(value: unknown): string | null {
   return [...order.filter((v) => used.has(v)), key].join("+");
 }
 
-export function shortcutPreferences(path: string, registry: Registry, toggle: () => void) {
-  let configured = DEFAULT_SHORTCUT;
+export function shortcutPreferences(path: string, registry: Registry, toggle: () => void, defaultAccelerator = DEFAULT_SHORTCUT) {
+  let configured = defaultAccelerator;
   try {
     const stored = JSON.parse(readFileSync(path, "utf8")) as { accelerator?: unknown } | null;
-    configured = normalizeShortcut(stored?.accelerator) ?? DEFAULT_SHORTCUT;
+    configured = normalizeShortcut(stored?.accelerator) ?? defaultAccelerator;
   } catch { /* new or unreadable preference */ }
   let active = "";
   const register = (key: string) => {
     try { return registry.register(key, toggle); } catch { return false; }
   };
   if (configured && register(configured)) active = configured;
-  const details = () => ({ accelerator: configured, active, defaultAccelerator: DEFAULT_SHORTCUT });
+  const details = () => ({ accelerator: configured, active, defaultAccelerator });
   return {
     details,
     set(value: unknown): { status: Status; details: ReturnType<typeof details> } {
@@ -64,13 +65,24 @@ export function shortcutPreferences(path: string, registry: Registry, toggle: ()
   };
 }
 
-export function makeShortcutSettings(prefs: ReturnType<typeof shortcutPreferences>, assets: string, preload: string) {
+type ShortcutAction = "window" | "notifications";
+
+export function makeShortcutSettings(prefs: Record<ShortcutAction, ReturnType<typeof shortcutPreferences>>,
+    showToasts: () => boolean, assets: string, preload: string) {
   let win: BrowserWindow | undefined;
-  const own = (e: Electron.IpcMainInvokeEvent) => win && !win.isDestroyed() && e.sender.id === win.webContents.id &&
+  const own = (e: Electron.IpcMainInvokeEvent) => win && !win.isDestroyed() && e.sender === win.webContents &&
     e.senderFrame === win.webContents.mainFrame;
-  ipcMain.handle("shortcut-settings:details", (e) => own(e) ? prefs.details() : null);
-  ipcMain.handle("shortcut-settings:save", (e, value: unknown) => own(e) ? prefs.set(value) : null);
+  ipcMain.handle("shortcut-settings:details", (e) => own(e)
+    ? { window: prefs.window.details(), notifications: prefs.notifications.details(), showToasts: showToasts() }
+    : null);
+  ipcMain.handle("shortcut-settings:save", (e, action: unknown, value: unknown) =>
+    own(e) && (action === "window" || action === "notifications") ? prefs[action].set(value) : null);
   return {
+    refreshNotifications() {
+      if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send("shortcut-settings:notification-state", showToasts());
+      }
+    },
     open() {
       if (win && !win.isDestroyed()) {
         win.show();
@@ -78,7 +90,7 @@ export function makeShortcutSettings(prefs: ReturnType<typeof shortcutPreference
         return;
       }
       const dialog = new BrowserWindow({
-        title: "快捷键设置", width: 415, height: 255, show: false, resizable: false,
+        title: "快捷键设置", width: 450, height: 485, show: false, resizable: false,
         maximizable: false, minimizable: false, autoHideMenuBar: true,
         webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, preload }
       });

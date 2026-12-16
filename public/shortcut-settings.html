@@ -5,22 +5,35 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline';">
 <title>快捷键设置</title>
 <style>
-:root{color-scheme:light dark;font:14px "Segoe UI","Microsoft YaHei",sans-serif}body{margin:19px}
-label{font-weight:600}p{margin:7px 0;color:GrayText}input{width:100%;box-sizing:border-box;padding:8px;margin:8px 0;font:inherit;border:1px solid GrayText;border-radius:6px}
+:root{color-scheme:light dark;font:14px "Segoe UI","Microsoft YaHei",sans-serif}body{margin:18px}
+label{font-weight:600}p{margin:6px 0;color:GrayText}input{width:100%;box-sizing:border-box;padding:8px;margin:7px 0;font:inherit;border:1px solid GrayText;border-radius:6px}
+form+form{margin-top:14px;padding-top:13px;border-top:1px solid GrayText}
 .actions{display:flex;justify-content:flex-end;gap:8px}button{font:inherit;padding:5px 10px}
+.shortcut-status{min-height:1.3em}#notification-state{font-weight:600;color:CanvasText}
 </style>
 </head>
 <body>
-<form>
-<label for="accelerator">显示／隐藏主聊天窗口</label>
-<p>输入组合，例如 Alt+S 或 Ctrl+Shift+S。</p>
-<input id="accelerator" maxlength="48" autocomplete="off" spellcheck="false" placeholder="Alt+S" disabled>
+<p>输入组合，例如 Alt+S 或 Ctrl+Shift+X。两项可分别修改、禁用或恢复默认。</p>
+<form data-shortcut="window">
+<label for="window-accelerator">显示／隐藏主聊天窗口</label>
+<input id="window-accelerator" maxlength="48" autocomplete="off" spellcheck="false" placeholder="Alt+S" disabled>
 <div class="actions">
-<button type="button" id="disable" disabled>禁用</button>
-<button type="button" id="reset" disabled>恢复默认</button>
-<button type="submit" id="save" disabled>保存</button>
+<button type="button" data-disable disabled>禁用</button>
+<button type="button" data-reset disabled>恢复默认</button>
+<button type="submit" disabled>保存</button>
 </div>
-<p id="status" role="status"></p>
+<p class="shortcut-status" role="status"></p>
+</form>
+<form data-shortcut="notifications">
+<label for="notifications-accelerator">开启／关闭弹窗通知</label>
+<p id="notification-state" role="status">正在读取弹窗状态…</p>
+<input id="notifications-accelerator" maxlength="48" autocomplete="off" spellcheck="false" placeholder="Alt+X" disabled>
+<div class="actions">
+<button type="button" data-disable disabled>禁用</button>
+<button type="button" data-reset disabled>恢复默认</button>
+<button type="submit" disabled>保存</button>
+</div>
+<p class="shortcut-status" role="status"></p>
 </form>
 <script src="./shortcut-settings-ui.js"></script>
 </body>
