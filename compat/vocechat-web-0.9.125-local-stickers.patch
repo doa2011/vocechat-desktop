@@ -1,0 +1,550 @@
+diff --git a/src/app/slices/ui.ts b/src/app/slices/ui.ts
+index b1fa63af..747f0c7b 100644
+--- a/src/app/slices/ui.ts
++++ b/src/app/slices/ui.ts
+@@ -1,6 +1,7 @@
+ import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+ 
+ import { UploadFileData } from "@/hooks/useUploadFile";
++import { resetAuthData, setAuthData } from "./auth.data";
+ 
+ export type ListView = "item" | "grid";
+ export type SSEStatus = "connecting" | "connected" | "disconnected" | "reconnecting";
+@@ -45,6 +46,14 @@ const initialState: UIState = {
+   },
+ };
+ 
++function discardStagedStickers(state: UIState) {
++  for (const [id, files] of Object.entries(state.uploadFiles)) {
++    const stickers = files.filter((file) => file.localSticker);
++    for (const file of stickers) URL.revokeObjectURL(file.url);
++    if (stickers.length) state.uploadFiles[id] = files.filter((file) => !file.localSticker);
++  }
++}
++
+ const uiSlice = createSlice({
+   name: "ui",
+   initialState,
+@@ -190,6 +199,10 @@ const uiSlice = createSlice({
+       state.selectMessages[`${context}_${id}`] = currData;
+     },
+   },
++  extraReducers(builder) {
++    builder.addCase(resetAuthData, discardStagedStickers);
++    builder.addCase(setAuthData, discardStagedStickers);
++  },
+ });
+ 
+ export const {
+diff --git a/src/components/MessageInput/StickerPicker.tsx b/src/components/MessageInput/StickerPicker.tsx
+new file mode 100644
+index 00000000..f2abd83b
+--- /dev/null
++++ b/src/components/MessageInput/StickerPicker.tsx
+@@ -0,0 +1,124 @@
++import * as Popover from "@radix-ui/react-popover";
++import { ChangeEvent, useEffect, useRef, useState } from "react";
++import { useTranslation } from "react-i18next";
++import { addStickers, listStickers, MAX_BATCH, removeSticker, Sticker, validateSticker } from "./sticker-library";
++
++function Thumbnail({ sticker }: { sticker: Sticker }) {
++  const [url, setUrl] = useState("");
++  useEffect(() => {
++    const next = URL.createObjectURL(sticker.blob);
++    setUrl(next);
++    return () => URL.revokeObjectURL(next);
++  }, [sticker.blob]);
++  return url ? <img alt="" loading="lazy" className="h-12 w-12 object-contain" src={url} /> : null;
++}
++
++type Props = { scope: string; onChoose: (sticker: Sticker) => void };
++
++export default function StickerPicker({ scope, onChoose }: Props) {
++  const { i18n } = useTranslation();
++  const cn = i18n.language?.toLowerCase().startsWith("zh");
++  const tr = (zh: string, en: string) => cn ? zh : en;
++  const [items, setItems] = useState<Sticker[]>([]);
++  const [open, setOpen] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const [notice, setNotice] = useState("");
++  const active = useRef(true);
++
++  useEffect(() => {
++    active.current = true;
++    return () => { active.current = false; };
++  }, []);
++
++  useEffect(() => {
++    if (!open) return;
++    let alive = true;
++    listStickers(scope).then(
++      (value) => { if (alive) setItems(value); },
++      () => { if (alive) setNotice(tr("无法读取本机表情库。", "Could not read the local sticker library.")); }
++    );
++    return () => { alive = false; };
++  }, [open, scope]);
++
++  async function importFiles(e: ChangeEvent<HTMLInputElement>) {
++    const all = Array.from(e.target.files ?? []);
++    e.target.value = "";
++    if (!all.length || busy) return;
++    setBusy(true);
++    try {
++      const entries = [];
++      for (const file of all.slice(0, MAX_BATCH)) {
++        const entry = await validateSticker(file);
++        if (!active.current) return;
++        if (entry) entries.push(entry);
++      }
++      const added = entries.length ? await addStickers(scope, entries) : 0;
++      const list = await listStickers(scope);
++      if (!active.current) return;
++      setItems(list);
++      setNotice(tr(
++        `已导入 ${added} 张，跳过 ${all.length - added} 张。`,
++        `Imported ${added}, skipped ${all.length - added}.`
++      ));
++    } catch {
++      if (active.current) setNotice(tr("无法保存表情，检查本机存储后重试。", "Could not save stickers. Check storage and retry."));
++    } finally {
++      if (active.current) setBusy(false);
++    }
++  }
++
++  async function erase(id: number) {
++    if (busy) return;
++    setBusy(true);
++    try {
++      await removeSticker(scope, id);
++      const list = await listStickers(scope);
++      if (active.current) setItems(list);
++    } catch {
++      if (active.current) setNotice(tr("删除失败。", "Could not remove the sticker."));
++    } finally {
++      if (active.current) setBusy(false);
++    }
++  }
++
++  return (
++    <Popover.Root open={open} onOpenChange={setOpen}>
++      <Popover.Trigger asChild>
++        <button type="button" title={tr("自定义表情", "Custom stickers")} className="rounded px-2 py-1 hover:bg-gray-200 dark:hover:bg-gray-700">
++          {tr("表情包", "Stickers")}
++        </button>
++      </Popover.Trigger>
++      <Popover.Portal>
++        <Popover.Content side="top" align="start" sideOffset={8} className="z-[100] w-72 max-w-[90vw] rounded-lg border border-gray-300 bg-white p-3 text-sm text-gray-800 shadow-lg dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100">
++          <div className="flex items-center justify-between gap-2">
++            <strong>{tr("本机表情包", "Local stickers")}</strong>
++            <label className="relative cursor-pointer rounded border border-gray-400 px-2 py-1 focus-within:ring-2">
++              {tr("导入图片", "Import")}
++              <input type="file" className="sr-only" multiple disabled={busy}
++                accept=".gif,.png,.jpg,.jpeg,.webp" onChange={(e) => void importFiles(e)} />
++            </label>
++          </div>
++          <p className="mt-2 text-xs">
++            {tr("GIF · PNG · JPG · WebP；≤2 MiB/张。点击后加入待发送。", "GIF · PNG · JPG · WebP; ≤2 MiB each. Click to attach.")}
++          </p>
++          <p role="status" className="mt-1 text-xs">{notice}</p>
++          <div className="mt-2 grid max-h-56 grid-cols-4 gap-2 overflow-auto">
++            {items.map((sticker) => (
++              <div key={sticker.id} className="relative">
++                <button type="button" title={sticker.name} aria-label={sticker.name}
++                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-700"
++                  onClick={() => { onChoose(sticker); setOpen(false); }}>
++                  <Thumbnail sticker={sticker} />
++                </button>
++                <button type="button" disabled={busy} title={tr("删除", "Remove")}
++                  aria-label={tr("删除 ", "Remove ") + sticker.name}
++                  className="absolute right-0 top-0 rounded bg-gray-100 px-1 text-gray-900"
++                  onClick={() => void erase(sticker.id)}>×</button>
++              </div>
++            ))}
++          </div>
++        </Popover.Content>
++      </Popover.Portal>
++    </Popover.Root>
++  );
++}
+diff --git a/src/components/MessageInput/index.tsx b/src/components/MessageInput/index.tsx
+index da37f384..8a4b76a7 100644
+--- a/src/components/MessageInput/index.tsx
++++ b/src/components/MessageInput/index.tsx
+@@ -14,6 +14,9 @@ import { useAppSelector } from "@/app/store";
+ import { shallowEqual } from "react-redux";
+ import { ChatContext } from "@/types/common";
+ import useUploadFile from "@/hooks/useUploadFile";
++import BASE_URL from "@/app/config";
++import StickerPicker from "./StickerPicker";
++import { stickerScope } from "./sticker-library";
+ 
+ export const initialMessage = [
+   {
+@@ -42,6 +45,8 @@ export default function MessageInput({
+ }: Props) {
+   const [context, to] = id.split("_") as [ChatContext, number];
+   const { addStageFile } = useUploadFile({ context, id: to });
++  const uid = useAppSelector((store) => store.authData.guest ? undefined : store.authData.user?.uid);
++  const scope = stickerScope(BASE_URL, uid);
+   const userData = useAppSelector((store) => store.users.byId, shallowEqual);
+   const editorContainerRef = useRef(null);
+   const [input, setInput] = useLocalstorageState(id, initialMessage);
+@@ -110,8 +115,14 @@ export default function MessageInput({
+             placeholder={placeholder}
+           />
+           <MentionCombobox items={items} />
+-          <div className="absolute left-3 bottom-3">
++          <div className="absolute left-3 bottom-3 flex items-center gap-1">
+             <EmojiInputPicker />
++            {scope && (
++              <StickerPicker key={JSON.stringify([scope, id])} scope={scope} onChoose={({ blob, name }) => {
++                const url = URL.createObjectURL(blob);
++                if (!addStageFile([{ url, name, size: blob.size, type: blob.type, localSticker: true }])) URL.revokeObjectURL(url);
++              }} />
++            )}
+           </div>
+         </Plate>
+       </div>
+diff --git a/src/components/MessageInput/sticker-library.ts b/src/components/MessageInput/sticker-library.ts
+new file mode 100644
+index 00000000..72b71414
+--- /dev/null
++++ b/src/components/MessageInput/sticker-library.ts
+@@ -0,0 +1,172 @@
++export const MAX_STICKER_BYTES = 2 * 1024 * 1024;
++export const MAX_BATCH = 24;
++const MAX_STICKERS = 120;
++const MAX_LIBRARY_BYTES = 32 * 1024 * 1024;
++const MAX_DIMENSION = 2048;
++
++const types = {
++  "image/gif": "gif",
++  "image/png": "png",
++  "image/jpeg": "jpg",
++  "image/webp": "webp"
++} as const;
++type StickerType = keyof typeof types;
++
++export type Sticker = { id: number; scope: string; name: string; blob: Blob };
++
++export function stickerScope(server: string, uid?: number) {
++  return typeof uid === "number" && Number.isSafeInteger(uid) && uid > 0
++    ? JSON.stringify([server, uid])
++    : null;
++}
++
++export function sniffSticker(bytes: Uint8Array): StickerType | null {
++  const text = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end));
++  if (bytes.length < 12) return null;
++  if (["GIF87a", "GIF89a"].includes(text(0, 6))) return "image/gif";
++  if ([137, 80, 78, 71, 13, 10, 26, 10].every((x, i) => bytes[i] === x) &&
++    text(12, 16) === "IHDR") return "image/png";
++  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
++  if (text(0, 4) === "RIFF" && text(8, 12) === "WEBP" &&
++    ["VP8 ", "VP8L", "VP8X"].includes(text(12, 16))) return "image/webp";
++  return null;
++}
++
++export function stickerDimensions(bytes: Uint8Array, type: StickerType): [number, number] | null {
++  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++  if (type === "image/gif") {
++    return bytes.length >= 10 ? [view.getUint16(6, true), view.getUint16(8, true)] : null;
++  }
++  if (type === "image/png") {
++    return bytes.length >= 24 ? [view.getUint32(16), view.getUint32(20)] : null;
++  }
++  if (type === "image/webp") {
++    if (bytes.length < 25) return null;
++    const chunk = String.fromCharCode(...bytes.subarray(12, 16));
++    if (chunk === "VP8X" && bytes.length >= 30) {
++      const u24 = (n: number) => bytes[n] + 256 * bytes[n + 1] + 65536 * bytes[n + 2];
++      return [1 + u24(24), 1 + u24(27)];
++    }
++    if (chunk === "VP8L" && bytes[20] === 0x2f) {
++      const packed = view.getUint32(21, true);
++      return [1 + (packed & 0x3fff), 1 + ((packed >>> 14) & 0x3fff)];
++    }
++    if (chunk === "VP8 " && bytes.length >= 30 && bytes[23] === 0x9d && bytes[24] === 1 && bytes[25] === 0x2a) {
++      return [view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff];
++    }
++    return null;
++  }
++  const sof = [0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf];
++  for (let i = 2; i + 4 <= bytes.length;) {
++    if (bytes[i++] !== 0xff) return null;
++    while (bytes[i] === 0xff) i++;
++    const marker = bytes[i++];
++    if (i + 2 > bytes.length || marker === 0xd9 || marker === 0xda) return null;
++    const size = view.getUint16(i);
++    if (size < 2 || i + size > bytes.length) return null;
++    if (sof.includes(marker) && size >= 8) return [view.getUint16(i + 5), view.getUint16(i + 3)];
++    i += size;
++  }
++  return null;
++}
++
++export function validStickerSize(dimensions: [number, number] | null): boolean {
++  return !!dimensions && dimensions.every((n) => n > 0 && n <= MAX_DIMENSION);
++}
++
++export async function validateSticker(file: File) {
++  if (file.size === 0 || file.size > MAX_STICKER_BYTES) return null;
++  const header = new Uint8Array(await file.slice(0, 30).arrayBuffer());
++  const type = sniffSticker(header);
++  if (!type) return null;
++  const imageHeader = type === "image/jpeg" ? new Uint8Array(await file.arrayBuffer()) : header;
++  if (!validStickerSize(stickerDimensions(imageHeader, type))) return null;
++  // Slice changes only the MIME label; it does not transcode animation frames.
++  const blob = file.slice(0, file.size, type);
++  const url = URL.createObjectURL(blob);
++  try {
++    const image = new Image();
++    image.src = url;
++    await image.decode();
++    const { naturalWidth: w, naturalHeight: h } = image;
++    if (!validStickerSize([w, h])) return null;
++  } catch {
++    return null;
++  } finally {
++    URL.revokeObjectURL(url);
++  }
++  const base = file.name.replace(/\.[^.]*$/, "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_");
++  return { name: (base.slice(0, 90) || "sticker") + "." + types[type], blob };
++}
++
++function openLibrary(): Promise<IDBDatabase> {
++  return new Promise((resolve, reject) => {
++    const request = indexedDB.open("vocechat-local-stickers", 1);
++    request.onupgradeneeded = () => {
++      request.result.createObjectStore("stickers", { keyPath: "id", autoIncrement: true })
++        .createIndex("scope", "scope");
++    };
++    request.onsuccess = () => resolve(request.result);
++    request.onerror = () => reject(request.error);
++    request.onblocked = () => reject(new Error("Sticker database is blocked"));
++  });
++}
++
++async function useStore<T>(
++  mode: IDBTransactionMode,
++  readWrite: (os: IDBObjectStore, result: (res: T) => void) => void
++): Promise<T> {
++  const db = await openLibrary();
++  try {
++    return await new Promise((resolve, reject) => {
++      const tx = db.transaction("stickers", mode);
++      let value: T;
++      tx.onabort = () => reject(tx.error ?? new Error("Sticker transaction aborted"));
++      tx.oncomplete = () => resolve(value);
++      try {
++        readWrite(tx.objectStore("stickers"), (res) => { value = res; });
++      } catch (error) {
++        tx.abort();
++        reject(error);
++      }
++    });
++  } finally {
++    db.close();
++  }
++}
++
++export function listStickers(scope: string) {
++  return useStore<Sticker[]>("readonly", (os, result) => {
++    const request = os.index("scope").getAll(scope);
++    request.onsuccess = () => result((request.result as Sticker[]).reverse());
++  });
++}
++
++export function addStickers(scope: string, entries: Array<Omit<Sticker, "id" | "scope">>) {
++  return useStore<number>("readwrite", (os, result) => {
++    const request = os.index("scope").getAll(scope);
++    request.onsuccess = () => {
++      const current = request.result as Sticker[];
++      let bytes = current.reduce((total, entry) => total + entry.blob.size, 0);
++      let added = 0;
++      for (const entry of entries.slice(0, MAX_BATCH)) {
++        if (added + current.length >= MAX_STICKERS) break;
++        if (bytes + entry.blob.size > MAX_LIBRARY_BYTES) continue;
++        bytes += entry.blob.size;
++        os.add({ ...entry, scope });
++        added++;
++      }
++      result(added);
++    };
++  });
++}
++
++export function removeSticker(scope: string, id: number) {
++  return useStore<void>("readwrite", (os, result) => {
++    const request = os.get(id);
++    request.onsuccess = () => {
++      if ((request.result as Sticker | undefined)?.scope === scope) os.delete(id);
++      result(undefined);
++    };
++  });
++}
+diff --git a/src/components/Send/index.tsx b/src/components/Send/index.tsx
+index 7b401269..d489327a 100644
+--- a/src/components/Send/index.tsx
++++ b/src/components/Send/index.tsx
+@@ -25,6 +25,13 @@ import { MessageWithMentions } from "@/types/message";
+ import { PlateEditor } from "@udecode/plate-common";
+ import { VirtualMessageFeedHandle } from "@/routes/chat/Layout/VirtualMessageFeed";
+ 
++// Queuing more than one attachment can occur within a single clock tick.
++let lastComposerLocalId = 0;
++function nextComposerLocalId() {
++  lastComposerLocalId = Math.max(Date.now(), lastComposerLocalId + 1);
++  return lastComposerLocalId;
++}
++
+ const Modes = {
+   text: "text",
+   markdown: "markdown",
+@@ -91,7 +98,7 @@ const Send: FC<IProps> = ({
+       // send text msg
+       const { text, mentions } = msg;
+       const properties = { mentions };
+-      properties.local_id = +new Date();
++      properties.local_id = nextComposerLocalId();
+       await sendMessage({
+         id,
+         reply_mid: replying_mid,
+@@ -107,18 +114,18 @@ const Send: FC<IProps> = ({
+       feedRef?.current?.notifyFileSending();
+ 
+       uploadFiles.forEach((fileInfo) => {
+-        const ts = +new Date();
++        const localId = nextComposerLocalId();
+         const { url, name, size, type } = fileInfo;
+         const tmpMsg = {
+-          mid: ts,
++          mid: localId,
+           content: url,
+           content_type: ContentTypes.file,
+-          created_at: ts,
++          created_at: Date.now(),
+           properties: {
+             content_type: type,
+             name,
+             size,
+-            local_id: ts,
++            local_id: localId,
+           },
+           from_uid,
+           sending: true,
+@@ -135,7 +142,7 @@ const Send: FC<IProps> = ({
+       type: "markdown",
+       content,
+       from_uid,
+-      properties: { local_id: +new Date() },
++      properties: { local_id: nextComposerLocalId() },
+     });
+   };
+   const toggleMode = () => {
+diff --git a/src/hooks/useUploadFile.ts b/src/hooks/useUploadFile.ts
+index 73f411a2..ec6972fc 100644
+--- a/src/hooks/useUploadFile.ts
++++ b/src/hooks/useUploadFile.ts
+@@ -17,6 +17,7 @@ export type UploadFileData = {
+   size: number;
+   url: string;
+   converting?: boolean;
++  localSticker?: true;
+ };
+ interface IProps {
+   context: ChatContext;
+@@ -156,7 +157,7 @@ const useUploadFile = (props?: IProps) => {
+   const addStageFile = (filesData: UploadFileData[]) => {
+     if (replying) {
+       toast.error("Only text is supported when replying a message");
+-      return;
++      return false;
+     }
+ 
+     const heifs: number[] = [];
+@@ -175,6 +176,7 @@ const useUploadFile = (props?: IProps) => {
+         });
+       });
+     }
++    return true;
+   };
+ 
+   const resetStageFiles = () => {
+diff --git a/tests/local-stickers.test.mjs b/tests/local-stickers.test.mjs
+new file mode 100644
+index 00000000..7cd7b188
+--- /dev/null
++++ b/tests/local-stickers.test.mjs
+@@ -0,0 +1,71 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { readFileSync } from "node:fs";
++import { runInNewContext } from "node:vm";
++import {
++  sniffSticker, stickerDimensions, stickerScope, validStickerSize, validateSticker, MAX_STICKER_BYTES
++} from "../src/components/MessageInput/sticker-library.ts";
++
++const url = (text) => Array.from(Buffer.from(text, "ascii"));
++const png = Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,13,...url("IHDR"),0,0,0,200,0,0,0,210]);
++const gif = Uint8Array.from([...url("GIF89a"),2,0,3,0,0,0,0]);
++const jpeg = Uint8Array.from([255,216,255,224,0,4,0,0,255,192,0,8,8,0,8,0,10,1]);
++const webp = Uint8Array.from([...url("RIFF"),24,0,0,0,...url("WEBPVP8X"),10,0,0,0,0,0,0,0,3,0,0,4,0,0]);
++
++test("detects headers and reads dimensions in GIF, PNG, JPEG and WebP, rejecting SVG and truncated archives", () => {
++  for (const [raw, mime, wh] of [
++    [gif, "image/gif", [2,3]], [png, "image/png", [200,210]],
++    [jpeg, "image/jpeg", [10,8]], [webp, "image/webp", [4,5]]
++  ]) {
++    assert.equal(sniffSticker(raw), mime);
++    assert.deepEqual(stickerDimensions(raw, mime), wh);
++  }
++  assert.equal(sniffSticker(Uint8Array.from(url('<svg onload="test"></svg>'))), null);
++  assert.equal(sniffSticker(Uint8Array.from(url("RIFFxxxxWEBPFAKE"))), null);
++  assert.equal(stickerDimensions(jpeg.slice(0, 12), "image/jpeg"), null);
++  assert.equal(validStickerSize([2049, 1]), false);
++  assert.equal(validStickerSize([0, 1]), false);
++});
++
++test("no scope for signed-out user and matching uid on a different server stays separate", () => {
++  assert.equal(stickerScope("https://example.test", undefined), null);
++  assert.equal(stickerScope("https://example.test", 0), null);
++  assert.notEqual(stickerScope("https://example.test", 1), stickerScope("https://other.test", 1));
++  assert.notEqual(stickerScope("https://example.test", 1), stickerScope("https://example.test", 2));
++});
++
++test("cleans preview URL, keeps source bytes and GIF MIME, rejects oversized content before decoding", async () => {
++  const wasImage = globalThis.Image;
++  const wasRevoke = URL.revokeObjectURL;
++  let revoked = 0;
++  globalThis.Image = class { naturalWidth = 2; naturalHeight = 3; decode() { return Promise.resolve(); } };
++  URL.revokeObjectURL = (uri) => { revoked++; wasRevoke(uri); };
++  try {
++    const valid = await validateSticker(new File([gif], "smile.jpg", { type: "image/jpeg" }));
++    assert.equal(valid.name, "smile.gif");
++    assert.equal(valid.blob.type, "image/gif");
++    assert.deepEqual(new Uint8Array(await valid.blob.arrayBuffer()), gif);
++    assert.equal(revoked, 1);
++    assert.equal(await validateSticker(new File([new Uint8Array(MAX_STICKER_BYTES + 1)], "huge.gif")), null);
++    const huge = new Uint8Array(gif); huge[7] = 99;
++    assert.equal(await validateSticker(new File([huge], "huge.gif")), null);
++    assert.equal(revoked, 1);
++    globalThis.Image = class { decode() { return Promise.reject(new Error("decode")); } };
++    assert.equal(await validateSticker(new File([gif], "bad.gif")), null);
++    assert.equal(revoked, 2);
++  } finally {
++    globalThis.Image = wasImage;
++    URL.revokeObjectURL = wasRevoke;
++  }
++});
++
++
++test("composer gives a batch distinct local message IDs within one clock tick", () => {
++  const source = readFileSync(new URL("../src/components/Send/index.tsx", import.meta.url), "utf8");
++  const start = source.indexOf("let lastComposerLocalId = 0;");
++  const end = source.indexOf("const Modes", start);
++  assert(start >= 0 && end > start);
++  assert.deepEqual(Array.from(runInNewContext(source.slice(start, end) +
++    "[nextComposerLocalId(), nextComposerLocalId(), nextComposerLocalId()]", { Date: { now: () => 1000 } })),
++    [1000, 1001, 1002]);
++});
