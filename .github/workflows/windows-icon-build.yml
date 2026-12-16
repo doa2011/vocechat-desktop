@@ -31,7 +31,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Verify local home, server selection, and tray badge
-        run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs tests/quick-reply.test.cjs tests/quit-status.test.cjs
+        run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs tests/quick-reply.test.cjs tests/quit-status.test.cjs tests/notification-feedback.test.cjs
 
       - name: Build Windows x64 installer
         shell: pwsh
@@ -61,7 +61,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Windows-x64-neutral-welcome-installer
+          name: Windows-x64-notification-feedback-installer
           path: |
             release/*.exe
             release/SHA256SUMS.txt
