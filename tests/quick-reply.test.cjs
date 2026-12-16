@@ -83,9 +83,9 @@ test("Enter sends the text, both newline chords and IME confirmation never send"
   }
   const ids = Object.fromEntries(["#text", "#send", "#status", "#cancel", "#recipient", "#preview", "form"].map(id => [id, new Element()]));
   const field = ids["#text"];
-  let submissions = 0, closes = 0;
+  let submissions = 0, closes = 0, pending;
   const sent = [];
-  ids.form.requestSubmit = () => { submissions++; return ids.form.handlers.submit({ preventDefault() {} }); };
+  ids.form.requestSubmit = () => { submissions++; pending = ids.form.handlers.submit({ preventDefault() {} }); };
   runInNewContext(readFileSync("public/quick-reply-ui.js", "utf8"), {
     window: { voceQuickReply: {
       details: async () => ({ title: "原通知", preview: "通知正文" }),
@@ -113,7 +113,7 @@ test("Enter sends the text, both newline chords and IME confirmation never send"
   assert.equal(submissions, 0);
   assert.equal(key(), true);
   assert.equal(key({ repeat: true }), true);
-  await Promise.resolve();
+  await pending;
   assert.equal(submissions, 1);
   assert.deepEqual(sent, ["甲\n乙"]);
   assert.equal(closes, 1);
