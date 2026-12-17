@@ -32,6 +32,7 @@ function temporaryProfile(t) {
 async function launch(profile, occupiedShortcuts = [], platform = "win32") {
   let tray, window, shortcutWindow, finishOverlay, menu, appId, lastNotification, notifications = 0, settingsOpened = 0;
   const uiEvents = new EventEmitter();
+  const feedback = [];
   const shortcuts = new Map(occupiedShortcuts.map((key) => [key, () => {}]));
   class Tray extends EventEmitter {
     constructor(icon) { super(); tray = this; this.icon = icon; }
@@ -101,6 +102,7 @@ async function launch(profile, occupiedShortcuts = [], platform = "win32") {
     "./user-data": { readUserData: () => [], writeUserData() {} },
     "./logger": {},
     "./notification-preferences": preferences,
+    "./notification-feedback": { notificationFeedback: () => ({ show: (value) => feedback.push(value), dispose() {} }) },
     "./quick-reply": { makeQuickReply: () => ({ target() {}, open() { return false; } }) },
     "./quit-status": { quitStatus() {} },
     "./shortcut-settings": {},
@@ -127,6 +129,7 @@ async function launch(profile, occupiedShortcuts = [], platform = "win32") {
     },
     receive: () => ipcMain.emit("vocechat-new-msg", {}, { content: "local test" }),
     notifications: () => notifications,
+    feedback,
     lastNotification: () => lastNotification,
     finishOverlay: (v) => finishOverlay(v)
   };
@@ -327,6 +330,7 @@ test("Alt+X toggles only persisted desktop popups and leaves the unread badge an
   h.window.hide();
   altX();
   assert.equal(h.notifications(), 0, "switching off does not create a toast");
+  assert.deepEqual(h.feedback, [false]);
   assert.equal(h.window.isVisible(), false);
   assert.equal(h.notificationToggle().checked, false);
   assert.equal(JSON.parse(readFileSync(path.join(profile, "notifications.json"))).showToasts, false);
@@ -345,6 +349,7 @@ test("Alt+X toggles only persisted desktop popups and leaves the unread badge an
   assert.equal(h.notificationToggle().checked, false);
   h.shortcuts.get("Alt+X")();
   assert.equal(h.notifications(), 0, "switching on does not create a toast");
+  assert.deepEqual(h.feedback, [true]);
   assert.equal(h.notificationToggle().checked, true);
   h.receive();
   assert.equal(h.notifications(), 1);
