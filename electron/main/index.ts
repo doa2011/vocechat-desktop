@@ -25,6 +25,7 @@ import { VocechatServer } from "@/types/common";
 import { readUserData, USER_DATA_PATH, USER_LOG_PATH, writeUserData } from "./user-data";
 import logger from "./logger";
 import { notificationPreferences } from "./notification-preferences";
+import { notificationFeedback } from "./notification-feedback";
 import { makeQuickReply } from "./quick-reply";
 import { quitStatus } from "./quit-status";
 import { shortcutPreferences, makeShortcutSettings, DEFAULT_NOTIFICATION_SHORTCUT } from "./shortcut-settings";
@@ -250,6 +251,7 @@ const removeNewMsgTrayTip = () => {
     app.dock.setBadge("");
   }
 };
+let popupFeedback: ReturnType<typeof notificationFeedback> | undefined;
 let windowShortcut: ReturnType<typeof shortcutPreferences> | undefined;
 let notificationShortcut: ReturnType<typeof shortcutPreferences> | undefined;
 function toggleMainWindow() {
@@ -288,6 +290,8 @@ app.whenReady().then(() => {
   const contextMenuItems: Electron.MenuItemConstructorOptions[] = [];
   const preferences = toastPreferences;
   if (preferences) {
+    const feedback = notificationFeedback();
+    popupFeedback = feedback;
     const path = app.getPath("userData");
     // Register the existing window shortcut first so a personalized key stays assigned after update.
     windowShortcut = shortcutPreferences(join(path, "window-shortcut.json"), globalShortcut, toggleMainWindow);
@@ -301,6 +305,12 @@ app.whenReady().then(() => {
       preferences.setShowToasts(value);
       popupItem.checked = preferences.showToasts;
       settings.refreshNotifications();
+      try {
+        feedback.show(preferences.showToasts);
+      } catch (error) {
+        feedback.dispose();
+        console.error("Could not show notification switch feedback", error);
+      }
     };
     notificationShortcut = shortcutPreferences(join(path, "notification-shortcut.json"), globalShortcut,
       () => setPopupNotifications(!preferences.showToasts), DEFAULT_NOTIFICATION_SHORTCUT);
@@ -398,6 +408,7 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 app.on("will-quit", () => {
+  popupFeedback?.dispose();
   windowShortcut?.dispose();
   notificationShortcut?.dispose();
   // save user data
