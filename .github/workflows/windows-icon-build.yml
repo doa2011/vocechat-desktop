@@ -31,7 +31,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Verify local home, server selection, and tray badge
-        run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs tests/quick-reply.test.cjs tests/quit-status.test.cjs
+        run: node --test tests/offline-home.test.cjs tests/windows-tray.test.cjs tests/quick-reply.test.cjs tests/quit-status.test.cjs tests/notification-feedback.test.cjs
 
       - name: Build Windows installer
         shell: pwsh
