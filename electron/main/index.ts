@@ -153,8 +153,6 @@ async function createWindow() {
     titleBarStyle: "hidden",
     // titleBarOverlay: true,
     frame: false,
-    minWidth: 800,
-    minHeight: 600,
     width: 1200,
     height: 800,
     backgroundColor: "transparent",
